@@ -436,17 +436,24 @@ const isSpawn = (value: unknown): value is PlaceSpawn => {
   );
 };
 
-const isVec3Tuple = (value: unknown): value is readonly [number, number, number] =>
+const isVec3Tuple = (
+  value: unknown,
+): value is readonly [number, number, number] =>
   Array.isArray(value) &&
   value.length === 3 &&
   value.every(
     (axis) =>
-      typeof axis === "number" && Number.isFinite(axis) && Math.abs(axis) <= MAX_PLACE_SPAWN,
+      typeof axis === "number" &&
+      Number.isFinite(axis) &&
+      Math.abs(axis) <= MAX_PLACE_SPAWN,
   );
 
 const isPlayBounds = (
   value: unknown,
-): value is { min: readonly [number, number, number]; max: readonly [number, number, number] } => {
+): value is {
+  min: readonly [number, number, number];
+  max: readonly [number, number, number];
+} => {
   if (typeof value !== "object" || value === null) return false;
   const r = value as Record<string, unknown>;
   if (!isVec3Tuple(r.min) || !isVec3Tuple(r.max)) return false;

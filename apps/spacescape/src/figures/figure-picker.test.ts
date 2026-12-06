@@ -23,7 +23,11 @@ const figure = (
   yaw = 0,
   scale = 1,
 ) => ({
-  transform: { at, orientation: orientationFromYaw(yaw), scale } as FigureTransform,
+  transform: {
+    at,
+    orientation: orientationFromYaw(yaw),
+    scale,
+  } as FigureTransform,
   field: sphereField(radius),
   half: { x: radius, y: radius, z: radius },
   value: at.x,

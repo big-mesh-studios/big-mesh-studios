@@ -507,7 +507,10 @@ export const createLevelApplier = (target: LevelTarget) => {
         csgMeshes = [];
         for (const op of csgOperations) {
           const result = meshModel([op], DEFAULT_BUDGET, "csg");
-          const geo = result?.mesh === undefined ? undefined : toChunkGeometry(result.mesh);
+          const geo =
+            result?.mesh === undefined
+              ? undefined
+              : toChunkGeometry(result.mesh);
           if (geo !== undefined) {
             // **`FlatMaterial` rather than `MeshBasicMaterial`.** A CSG visual is meshed into
             // chunk geometry (`position`/`normalOct`/`colour`), and the basic material's default

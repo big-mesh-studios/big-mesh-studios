@@ -27,7 +27,9 @@ const lookingDownNegativeZ = (): PerspectiveCamera => {
   return camera;
 };
 
-const planesOf = (camera: PerspectiveCamera): ReturnType<typeof frustumPlanes> => {
+const planesOf = (
+  camera: PerspectiveCamera,
+): ReturnType<typeof frustumPlanes> => {
   const viewProjection = new Matrix4()
     .copy(camera.projectionMatrix)
     .multiply(camera.matrixWorldInverse);

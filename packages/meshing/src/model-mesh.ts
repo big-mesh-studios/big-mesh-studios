@@ -725,7 +725,9 @@ const shapeToRmslGeometry = (shape: OperationShape): RmslBufferGeometry => {
     case "Polygon":
       return polygonPrismRmslGeometry(shape.points, shape.len);
     default:
-      throw new Error(`Unsupported shape for CSG mesher: ${(shape as { type: string }).type}`);
+      throw new Error(
+        `Unsupported shape for CSG mesher: ${(shape as { type: string }).type}`,
+      );
   }
 };
 
@@ -780,13 +782,19 @@ const polygonPrismRmslGeometry = (
     indices.push(b, b + 1, b + 2, b, b + 2, b + 3);
   }
   const g = new RmslBufferGeometry();
-  g.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+  g.setAttribute(
+    "position",
+    new BufferAttribute(new Float32Array(positions), 3),
+  );
   g.setAttribute("normal", new BufferAttribute(new Float32Array(normals), 3));
   g.setIndex(indices);
   return g;
 };
 
-const bakeTransformIntoGeometry = (g: RmslBufferGeometry, op: Operation): void => {
+const bakeTransformIntoGeometry = (
+  g: RmslBufferGeometry,
+  op: Operation,
+): void => {
   const pos = g.attributes.position.array as Float32Array;
   const nor = g.attributes.normal?.array as Float32Array | undefined;
   for (let i = 0; i < pos.length; i += 3) {

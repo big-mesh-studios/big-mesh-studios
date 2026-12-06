@@ -50,15 +50,14 @@ export const frustumPlanes = (
   out?: FrustumPlane[],
 ): FrustumPlane[] => {
   const e = viewProjection.elements;
-  const planes: FrustumPlane[] =
-    out ?? [
-      [0, 0, 0, 0],
-      [0, 0, 0, 0],
-      [0, 0, 0, 0],
-      [0, 0, 0, 0],
-      [0, 0, 0, 0],
-      [0, 0, 0, 0],
-    ];
+  const planes: FrustumPlane[] = out ?? [
+    [0, 0, 0, 0],
+    [0, 0, 0, 0],
+    [0, 0, 0, 0],
+    [0, 0, 0, 0],
+    [0, 0, 0, 0],
+    [0, 0, 0, 0],
+  ];
   const set = (i: number, a: number, b: number, c: number, d: number): void => {
     const p = planes[i]!;
     p[0] = a;
@@ -150,7 +149,12 @@ class OcclusionProbeMaterial extends NodeMaterial {
   }
 }
 
-type Probe = { mesh: any; material: OcclusionProbeMaterial; kind: "box" | "mesh" | "instanced"; src?: any };
+type Probe = {
+  mesh: any;
+  material: OcclusionProbeMaterial;
+  kind: "box" | "mesh" | "instanced";
+  src?: any;
+};
 
 export class OcclusionCuller {
   private readonly scene = new Scene();
@@ -276,30 +280,48 @@ export class OcclusionCuller {
     this.inView.clear();
     for (const o of objects) if (this.inFrustum(o)) this.inView.add(o.id);
 
-    if (!this.enabled || !this.lastVisible) { this.showInView(objects); return; }
+    if (!this.enabled || !this.lastVisible) {
+      this.showInView(objects);
+      return;
+    }
     const qdx = this.curPos.x - this.lastPos.x;
     const qdy = this.curPos.y - this.lastPos.y;
     const qdz = this.curPos.z - this.lastPos.z;
     const moved2 = qdx * qdx + qdy * qdy + qdz * qdz;
-    const dot = this.curDir.x * this.lastDir.x + this.curDir.y * this.lastDir.y + this.curDir.z * this.lastDir.z;
+    const dot =
+      this.curDir.x * this.lastDir.x +
+      this.curDir.y * this.lastDir.y +
+      this.curDir.z * this.lastDir.z;
     // Stale query result: camera moved/turned too far since last query, be conservative.
-    if (moved2 > 24 * 24 || dot < 0.92) { this.showInView(objects); return; }
+    if (moved2 > 24 * 24 || dot < 0.92) {
+      this.showInView(objects);
+      return;
+    }
     for (const o of objects) {
       // **The frustum decides before the readback does.** A box outside the view cannot be seen
       // whatever the last query said, and this is the one test that is always fresh.
-      if (!this.inView.has(o.id)) { o.setVisible(false); continue; }
+      if (!this.inView.has(o.id)) {
+        o.setVisible(false);
+        continue;
+      }
       // **Just entered the view**: the query that could have covered it has not run since, so show
       // it now rather than wait for the next readback. This is the flash, removed at its source.
       const entered = !this.wasInView.has(o.id);
       const cx = (o.min[0] + o.max[0]) / 2;
       const cy = (o.min[1] + o.max[1]) / 2;
       const cz = (o.min[2] + o.max[2]) / 2;
-      const dx = cx - this.curPos.x, dy = cy - this.curPos.y, dz = cz - this.curPos.z;
+      const dx = cx - this.curPos.x,
+        dy = cy - this.curPos.y,
+        dz = cz - this.curPos.z;
       const near = dx * dx + dy * dy + dz * dz < 80 * 80;
       const queried = this.lastQueriedBounds.get(o.id);
       const dirty = queried === undefined || queried !== this.boundsKey(o);
       const seenOnce = this.everVisible.has(o.id);
-      o.setVisible(entered || near || dirty || !seenOnce ? true : this.lastVisible.has(o.id));
+      o.setVisible(
+        entered || near || dirty || !seenOnce
+          ? true
+          : this.lastVisible.has(o.id),
+      );
     }
     const spent = this.wasInView;
     this.wasInView = this.inView;
@@ -328,8 +350,14 @@ export class OcclusionCuller {
     const dy = camPos.y - this.lastPos.y;
     const dz = camPos.z - this.lastPos.z;
     const moved2 = dx * dx + dy * dy + dz * dz;
-    const dot = camDir.x * this.lastDir.x + camDir.y * this.lastDir.y + camDir.z * this.lastDir.z;
-    const due = frame - this.lastFrame >= this.intervalFrames || moved2 >= this.moveThreshold * this.moveThreshold || dot <= this.dirDotThreshold;
+    const dot =
+      camDir.x * this.lastDir.x +
+      camDir.y * this.lastDir.y +
+      camDir.z * this.lastDir.z;
+    const due =
+      frame - this.lastFrame >= this.intervalFrames ||
+      moved2 >= this.moveThreshold * this.moveThreshold ||
+      dot <= this.dirDotThreshold;
     if (!due || this.pending) return;
     this.lastFrame = frame;
     this.lastPos.set(camPos.x, camPos.y, camPos.z);
@@ -343,18 +371,29 @@ export class OcclusionCuller {
     }
     for (let i = 0; i < this.probes.length; i++) {
       const p = this.probes[i]!;
-      if (i >= active.length) { p.mesh.visible = false; continue; }
+      if (i >= active.length) {
+        p.mesh.visible = false;
+        continue;
+      }
       const o = active[i]!;
       // **The probe pass only draws what the frustum kept.** A box behind the camera cannot occlude
       // anything in front of it, so drawing it would be pixels spent to learn nothing — and the
       // frustum test is exactly the one voxelscape's culler runs before its own probe pass.
-      if (!this.inFrustum(o)) { p.mesh.visible = false; continue; }
+      if (!this.inFrustum(o)) {
+        p.mesh.visible = false;
+        continue;
+      }
       const cx = (o.min[0] + o.max[0]) / 2;
       const cy = (o.min[1] + o.max[1]) / 2;
       const cz = (o.min[2] + o.max[2]) / 2;
-      const dxo = cx - camPos.x, dyo = cy - camPos.y, dzo = cz - camPos.z;
+      const dxo = cx - camPos.x,
+        dyo = cy - camPos.y,
+        dzo = cz - camPos.z;
       const near = dxo * dxo + dyo * dyo + dzo * dzo < 80 * 80;
-      if (near) { p.mesh.visible = false; continue; }
+      if (near) {
+        p.mesh.visible = false;
+        continue;
+      }
 
       const src = o.mesh;
       const wantInstanced = !!src?.isInstancedMesh && !!src.geometry;
@@ -362,23 +401,35 @@ export class OcclusionCuller {
       if (wantInstanced) {
         if (p.kind !== "instanced" || p.src !== src) {
           this.scene.remove(p.mesh);
-          p.mesh = new InstancedMesh(src.geometry, p.material, Math.max(1, src.count || 1));
-          p.kind = "instanced"; p.src = src; this.scene.add(p.mesh);
+          p.mesh = new InstancedMesh(
+            src.geometry,
+            p.material,
+            Math.max(1, src.count || 1),
+          );
+          p.kind = "instanced";
+          p.src = src;
+          this.scene.add(p.mesh);
         }
         const im = p.mesh as any;
         im.count = src.count || 0;
         // copy instance matrices
         if (src.instanceMatrix && im.instanceMatrix) {
-          im.instanceMatrix.array.set(src.instanceMatrix.array.subarray(0, im.count * 16));
+          im.instanceMatrix.array.set(
+            src.instanceMatrix.array.subarray(0, im.count * 16),
+          );
           im.instanceMatrix.needsUpdate = true;
         }
-        im.position.copy(src.position); im.quaternion.copy(src.quaternion); im.scale.copy(src.scale);
+        im.position.copy(src.position);
+        im.quaternion.copy(src.quaternion);
+        im.scale.copy(src.scale);
         im.visible = im.count > 0;
       } else if (wantMesh) {
         if (p.kind !== "mesh" || p.src !== src) {
           this.scene.remove(p.mesh);
           p.mesh = new Mesh(src.geometry, p.material);
-          p.kind = "mesh"; p.src = src; this.scene.add(p.mesh);
+          p.kind = "mesh";
+          p.src = src;
+          this.scene.add(p.mesh);
         }
         p.mesh.position.copy(src.position);
         p.mesh.quaternion.copy(src.quaternion);
@@ -388,7 +439,9 @@ export class OcclusionCuller {
         if (p.kind !== "box") {
           this.scene.remove(p.mesh);
           p.mesh = new Mesh(this.geometry, p.material);
-          p.kind = "box"; p.src = undefined; this.scene.add(p.mesh);
+          p.kind = "box";
+          p.src = undefined;
+          this.scene.add(p.mesh);
         }
         const pad = 2;
         const sx = Math.max(0.001, o.max[0] - o.min[0] + pad);
@@ -405,12 +458,16 @@ export class OcclusionCuller {
     const queriedBounds = new Map<number, string>();
     for (const o of active) queriedBounds.set(o.id, this.boundsKey(o));
 
-    const w = 256, h = 144;
+    const w = 256,
+      h = 144;
     if (!this.target) this.target = new WebGLRenderTarget(w, h);
-    this.target.width = w; this.target.height = h;
-    if (!this.readback || this.readback.length < w * h * 4) this.readback = new Uint8Array(w * h * 4);
+    this.target.width = w;
+    this.target.height = h;
+    if (!this.readback || this.readback.length < w * h * 4)
+      this.readback = new Uint8Array(w * h * 4);
 
-    const prev = (renderer as any).getClearColor?.(new Color()) ?? new Color(0, 0, 0);
+    const prev =
+      (renderer as any).getClearColor?.(new Color()) ?? new Color(0, 0, 0);
     const prevAlpha = (renderer as any).getClearAlpha?.() ?? 1;
     renderer.setClearColor?.(0x000000, 1);
     renderer.render(this.scene, camera, this.target);
@@ -418,17 +475,23 @@ export class OcclusionCuller {
 
     this.pending = true;
     const out = this.readback;
-    void renderer.readPixelsAsync(this.target, out).then((pixels) => {
-      const visible = scanVisible(pixels, maxId, w * h * 4);
-      this.lastQueriedBounds = queriedBounds;
-      if (visible.size === 0) this.lastVisible = undefined;
-      else {
-        this.lastVisible = visible;
-        for (const id of visible) this.everVisible.add(id);
-      }
-    }).catch(() => {
-      this.lastVisible = undefined;
-    }).finally(() => { this.pending = false; });
+    void renderer
+      .readPixelsAsync(this.target, out)
+      .then((pixels) => {
+        const visible = scanVisible(pixels, maxId, w * h * 4);
+        this.lastQueriedBounds = queriedBounds;
+        if (visible.size === 0) this.lastVisible = undefined;
+        else {
+          this.lastVisible = visible;
+          for (const id of visible) this.everVisible.add(id);
+        }
+      })
+      .catch(() => {
+        this.lastVisible = undefined;
+      })
+      .finally(() => {
+        this.pending = false;
+      });
   }
 
   dispose(): void {

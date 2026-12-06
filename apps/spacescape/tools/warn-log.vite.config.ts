@@ -116,7 +116,9 @@ function warnLogPlugin(): Plugin {
     configureServer(server) {
       mkdirSync(dirname(WARN_LOG), { recursive: true });
       writeFileSync(WARN_LOG, "");
-      server.config.logger.info(`[rmsl-warn-log] writing browser warnings to ${WARN_LOG}`);
+      server.config.logger.info(
+        `[rmsl-warn-log] writing browser warnings to ${WARN_LOG}`,
+      );
 
       server.middlewares.use("/__rmsl-warnings", (request, response) => {
         if (request.method !== "POST") {
@@ -139,7 +141,10 @@ function warnLogPlugin(): Plugin {
               }
             } else {
               appendFileSync(WARN_LOG, JSON.stringify(payload) + "\n");
-              if (typeof payload.message === "string" && payload.message.includes("[RMSL")) {
+              if (
+                typeof payload.message === "string" &&
+                payload.message.includes("[RMSL")
+              ) {
                 server.config.logger.warn(
                   `[browser] ${payload.message}` +
                     (payload.stack ? `\n${payload.stack}` : ""),

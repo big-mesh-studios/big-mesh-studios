@@ -513,7 +513,10 @@ export const createInterpreter = async (
   }
 
   /** Spends one step's budget running `body`, or throws explaining why it stopped. */
-  const withinBudget = (body: () => unknown, budgetMs = stepBudgetMs): unknown => {
+  const withinBudget = (
+    body: () => unknown,
+    budgetMs = stepBudgetMs,
+  ): unknown => {
     deadline = Date.now() + budgetMs;
     try {
       return body();

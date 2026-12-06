@@ -381,7 +381,11 @@ export class Session {
    *
    * @returns how many chunks the window now holds; zero once disposed.
    */
-  reshapeWindow(radius: number, yRadius: number, bands: LodBands = this.window.bands): number {
+  reshapeWindow(
+    radius: number,
+    yRadius: number,
+    bands: LodBands = this.window.bands,
+  ): number {
     if (this.disposed) return 0;
     return this.window.reshape(radius, yRadius, bands);
   }
@@ -436,8 +440,8 @@ export class Session {
       kind: "setModel",
       revision: this.revision,
       operations: serialiseOperations(
-         this.currentOperations.filter((op) => op.visual !== false),
-       ),
+        this.currentOperations.filter((op) => op.visual !== false),
+      ),
       paint: [],
       // **One value, not a kind beside parameters.** The union carries its own parameters, so a
       // message cannot name a planet and arrive holding a landscape's four numbers.

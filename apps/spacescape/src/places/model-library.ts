@@ -205,7 +205,11 @@ export interface FigureModel {
    * The geometry is shared and the transforms are not, and this function is where that is said
    * rather than repeated at every call site that might get it wrong.
    */
-  draw(material: Material, resolution?: number, mode?: MeshMode): Mesh | undefined;
+  draw(
+    material: Material,
+    resolution?: number,
+    mode?: MeshMode,
+  ): Mesh | undefined;
 
   /**
    * Frees the model's GPU buffers.
@@ -367,7 +371,10 @@ export const readModelFile = async (
               budgetFor(requested ?? resolution, budget),
               useMode,
             );
-            geometry = built?.mesh === undefined ? undefined : toChunkGeometry(built.mesh);
+            geometry =
+              built?.mesh === undefined
+                ? undefined
+                : toChunkGeometry(built.mesh);
           }
         } else {
           const built = meshModel(
@@ -375,7 +382,8 @@ export const readModelFile = async (
             budgetFor(requested, budget),
             useMode,
           );
-          geometry = built?.mesh === undefined ? undefined : toChunkGeometry(built.mesh);
+          geometry =
+            built?.mesh === undefined ? undefined : toChunkGeometry(built.mesh);
         }
         geometries.set(key, geometry);
       }

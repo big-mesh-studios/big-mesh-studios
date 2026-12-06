@@ -301,7 +301,9 @@ export class SurfaceMaterial extends NodeMaterial {
     }
 
     if (this.simple) {
-      const lighting = vec3(0.82, 0.82, 0.82).add(normal.y.max(float(0)).mul(0.18));
+      const lighting = vec3(0.82, 0.82, 0.82).add(
+        normal.y.max(float(0)).mul(0.18),
+      );
       const shaded = albedo.mul(lighting).clamp(vec3(0, 0, 0), vec3(1, 1, 1));
       const washed = shaded.mix(this.tintUniform!, this.tintStrengthUniform!);
       return vec4(washed, this.opacityUniform!);

@@ -125,8 +125,12 @@ describe("figureDistance", () => {
     const standing = at(0, 0, 0);
     const lying = euler(0, Math.PI / 2, 0);
     const tall = { x: 1, y: 4, z: 1 };
-    expect(figureDistance(standing, tall, { x: 0, y: 3, z: 0 })).toBeLessThan(0);
-    expect(figureDistance(lying, tall, { x: 0, y: 3, z: 0 })).toBeGreaterThan(0);
+    expect(figureDistance(standing, tall, { x: 0, y: 3, z: 0 })).toBeLessThan(
+      0,
+    );
+    expect(figureDistance(lying, tall, { x: 0, y: 3, z: 0 })).toBeGreaterThan(
+      0,
+    );
   });
 
   it("scales the box with the figure", () => {

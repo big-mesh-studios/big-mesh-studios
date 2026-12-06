@@ -1089,12 +1089,12 @@ export class PlaceHost {
       // once, before anything is on screen, and `flushGeometry` in the `finally` below is what
       // puts it there.
       geometryChanged: (bounds) => this.geometryChanged(bounds),
-       ...(this.options.world.material !== undefined
-         ? { material: this.options.world.material }
-         : {}),
-       ...(this.options.world.figures !== undefined
-         ? { csgGroup: this.options.world.figures.group }
-         : {}),
+      ...(this.options.world.material !== undefined
+        ? { material: this.options.world.material }
+        : {}),
+      ...(this.options.world.figures !== undefined
+        ? { csgGroup: this.options.world.figures.group }
+        : {}),
     });
 
     applier.apply({ version: LEVEL_VERSION, items });
@@ -1556,9 +1556,7 @@ export class PlaceHost {
           kind: isNpc ? "npc" : "prop",
           model,
           at,
-          ...(orientation === undefined
-            ? { yaw: yaw ?? 0 }
-            : { orientation }),
+          ...(orientation === undefined ? { yaw: yaw ?? 0 } : { orientation }),
           scale: optionalNumber("scale") ?? 1,
           // **Absent means the model's own resolution**, which `FigureModel` derives from its
           // size. A script that wants a finer or coarser mesh for one instance says so here.
@@ -1621,10 +1619,7 @@ export class PlaceHost {
         const figures = this.options.world.figures;
         // The field table made `orientation` required, so this is a read rather than a check.
         const orientation = quat("orientation") as Quat;
-        if (
-          figures === undefined ||
-          !figures.orient(name("id"), orientation)
-        ) {
+        if (figures === undefined || !figures.orient(name("id"), orientation)) {
           throw new Error(`there is nothing called "${name("id")}" to turn`);
         }
         return;

@@ -648,9 +648,7 @@ export const setEntityOrientation = (
   ask("entity-orient", {
     id,
     orientation:
-      orientation instanceof Quaternion
-        ? orientation.toArray()
-        : orientation,
+      orientation instanceof Quaternion ? orientation.toArray() : orientation,
   });
 };
 
@@ -1765,10 +1763,7 @@ export class Quaternion {
   /** The shortest-arc interpolation between two orientations. */
   slerp(other: Quaternion, t: number): Quaternion {
     let dot =
-      this.x * other.x +
-      this.y * other.y +
-      this.z * other.z +
-      this.w * other.w;
+      this.x * other.x + this.y * other.y + this.z * other.z + this.w * other.w;
     let ox = other.x;
     let oy = other.y;
     let oz = other.z;

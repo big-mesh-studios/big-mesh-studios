@@ -133,7 +133,9 @@ interface Superchunk {
    * off the geometry is the only way both are right without a padding guess — and it is the
    * same box the frustum and occlusion tests stand for.
    */
-  bounds: { min: [number, number, number]; max: [number, number, number] } | undefined;
+  bounds:
+    | { min: [number, number, number]; max: [number, number, number] }
+    | undefined;
 }
 
 /** The cell coordinates of the superchunk a chunk cell belongs to. */
@@ -151,7 +153,9 @@ const superKey = (cell: CellCoord): string =>
  */
 const boundsOf = (
   positions: Float32Array,
-): { min: [number, number, number]; max: [number, number, number] } | undefined => {
+):
+  | { min: [number, number, number]; max: [number, number, number] }
+  | undefined => {
   if (positions.length === 0) return undefined;
   let minX = Infinity;
   let minY = Infinity;
@@ -501,7 +505,13 @@ export class ChunkMeshStore {
     mesh: SceneMesh;
     setVisible(visible: boolean): void;
   }> {
-    const out: Array<{ key: string; min: [number, number, number]; max: [number, number, number]; mesh: SceneMesh; setVisible(v: boolean): void }> = [];
+    const out: Array<{
+      key: string;
+      min: [number, number, number];
+      max: [number, number, number];
+      mesh: SceneMesh;
+      setVisible(v: boolean): void;
+    }> = [];
     const span = SUPERCHUNK_SPAN * BLOCK_WORLD;
     const half = BLOCK_WORLD / 2;
     for (const surface of this.surfaces) {
@@ -519,11 +529,23 @@ export class ChunkMeshStore {
           // A key's cell is the *centre* of a 2×2×2 group, so the group begins half a block
           // before the key's origin and ends half a block before its end. This fallback only
           // runs for a mesh built before the geometry scan landed; every rebuild sets bounds.
-          const [sx, sy, sz] = key.split(",").map(Number) as [number, number, number];
+          const [sx, sy, sz] = key.split(",").map(Number) as [
+            number,
+            number,
+            number,
+          ];
           min = [sx * span - half, sy * span - half, sz * span - half];
           max = [min[0] + span, min[1] + span, min[2] + span];
         }
-        out.push({ key, min, max, mesh, setVisible: (v) => { mesh.visible = v; } });
+        out.push({
+          key,
+          min,
+          max,
+          mesh,
+          setVisible: (v) => {
+            mesh.visible = v;
+          },
+        });
       }
     }
     return out;

@@ -250,7 +250,9 @@ export const checkField = (
       // **A unit quaternion, not just four numbers in range.** A figure's orientation is
       // applied as a rotation, and a non-unit one would scale it — a patient a metre too tall
       // rather than one lying down. The tolerance is loose enough for a rounded literal.
-      if (Math.abs(Math.hypot(value[0], value[1], value[2], value[3]) - 1) > 1e-3) {
+      if (
+        Math.abs(Math.hypot(value[0], value[1], value[2], value[3]) - 1) > 1e-3
+      ) {
         return bad("is not a unit quaternion");
       }
       return null;

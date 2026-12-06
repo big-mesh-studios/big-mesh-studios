@@ -444,11 +444,7 @@ const readWalls = (value: Record<string, unknown>, where: string): ReadItem => {
   if (colour !== null && "refusal" in colour) return colour;
 
   const visual = value.visual;
-  if (
-    visual !== undefined &&
-    visual !== "field" &&
-    visual !== "csg"
-  ) {
+  if (visual !== undefined && visual !== "field" && visual !== "csg") {
     return refuse(`${where}.visual`, "is not a visual this build knows");
   }
   // **And nothing but its own keys**, the same rule a shape's own parameters are held to: a

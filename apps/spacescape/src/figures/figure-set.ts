@@ -168,7 +168,8 @@ export class FigureSet {
   private readonly batches = new Map<string, FigureBatch>();
   private readonly batchOf = new Map<string, { key: string; index: number }>();
   private highlightMesh: Mesh | undefined;
-  private hiddenBatchHighlight: { id: string; key: string; index: number } | undefined;
+  private hiddenBatchHighlight:
+    { id: string; key: string; index: number } | undefined;
 
   /**
    * @param material what an ordinary figure is drawn with — normally the terrain's own.
@@ -243,7 +244,11 @@ export class FigureSet {
     return batch;
   }
 
-  private setBatchInstance(batch: FigureBatch, index: number, transform: FigureTransform): void {
+  private setBatchInstance(
+    batch: FigureBatch,
+    index: number,
+    transform: FigureTransform,
+  ): void {
     batch.mesh.setMatrixAt(index, this.matrixFor(transform));
     batch.mesh.instanceMatrix.needsUpdate = true;
   }
@@ -253,7 +258,11 @@ export class FigureSet {
     // **The geometry is the batch's, not a fresh `draw`**, so this never re-asks the model.
     const old = batch.mesh;
     this.group.remove(old);
-    const mesh = new InstancedMesh(batch.geometry, this.material, Math.max(1, batch.ids.length));
+    const mesh = new InstancedMesh(
+      batch.geometry,
+      this.material,
+      Math.max(1, batch.ids.length),
+    );
     mesh.count = batch.ids.length;
     for (let i = 0; i < batch.ids.length; i++) {
       const fig = this.byId.get(batch.ids[i]!);
@@ -263,7 +272,8 @@ export class FigureSet {
     batch.mesh = mesh;
     this.group.add(mesh);
     // old mesh is gone; clear hidden highlight state so refresh doesn't restore into it
-    if (this.hiddenBatchHighlight?.key === batch.key) this.hiddenBatchHighlight = undefined;
+    if (this.hiddenBatchHighlight?.key === batch.key)
+      this.hiddenBatchHighlight = undefined;
     this.refreshHighlight();
   }
 
@@ -331,7 +341,11 @@ export class FigureSet {
         const zero = new Matrix4().makeScale(0, 0, 0);
         batch.mesh.setMatrixAt(info.index, zero);
         batch.mesh.instanceMatrix.needsUpdate = true;
-        this.hiddenBatchHighlight = { id: figure.id, key: info.key, index: info.index };
+        this.hiddenBatchHighlight = {
+          id: figure.id,
+          key: info.key,
+          index: info.index,
+        };
         // **The batch's own geometry, not another `draw`.** The overlay is one more mesh
         // reading the same buffers; that is the sharing the batching exists to preserve.
         const overlay = new Mesh(batch.geometry, this.highlighted);
@@ -397,7 +411,11 @@ export class FigureSet {
         batched = true;
       } else {
         this.byId.delete(spec.id);
-        mesh = spec.model.draw(this.material, spec.meshResolution, spec.meshMode);
+        mesh = spec.model.draw(
+          this.material,
+          spec.meshResolution,
+          spec.meshMode,
+        );
         if (mesh !== undefined) {
           this.applyTransform(mesh, transform);
           this.group.add(mesh);
@@ -454,7 +472,8 @@ export class FigureSet {
     if (figure === undefined) return false;
 
     figure.transform.at = { ...at };
-    if (yaw !== undefined) figure.transform.orientation = orientationFromYaw(yaw);
+    if (yaw !== undefined)
+      figure.transform.orientation = orientationFromYaw(yaw);
     this.refreshTransform(figure);
     return true;
   }
@@ -480,7 +499,8 @@ export class FigureSet {
     if (figure.batched) {
       const info = this.batchOf.get(figure.id);
       const batch = info ? this.batches.get(info.key) : undefined;
-      if (batch && info) this.setBatchInstance(batch, info.index, figure.transform);
+      if (batch && info)
+        this.setBatchInstance(batch, info.index, figure.transform);
     } else if (figure.mesh !== undefined) {
       this.applyTransform(figure.mesh, figure.transform);
     }
@@ -598,11 +618,21 @@ export class FigureSet {
     mesh: Mesh;
     setVisible(visible: boolean): void;
   }> {
-    const out: Array<{ key: string; min: [number, number, number]; max: [number, number, number]; mesh: Mesh; setVisible(v: boolean): void }> = [];
+    const out: Array<{
+      key: string;
+      min: [number, number, number];
+      max: [number, number, number];
+      mesh: Mesh;
+      setVisible(v: boolean): void;
+    }> = [];
     const figBounds = (f: Figure) => {
       const b = f.model.bounds;
-      let minX = Infinity, minY = Infinity, minZ = Infinity;
-      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      let minX = Infinity,
+        minY = Infinity,
+        minZ = Infinity;
+      let maxX = -Infinity,
+        maxY = -Infinity,
+        maxZ = -Infinity;
       // **The eight corners, rotated by the figure's own arithmetic.** A half-extent
       // calculation is the yaw-only shortcut and is wrong for a figure laid on its side; the
       // corner transform is exact for any orientation and eight points is nothing.
@@ -625,20 +655,46 @@ export class FigureSet {
       };
     };
     for (const batch of this.batches.values()) {
-      let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity;
+      let minX = Infinity,
+        minY = Infinity,
+        minZ = Infinity,
+        maxX = -Infinity,
+        maxY = -Infinity,
+        maxZ = -Infinity;
       for (const id of batch.ids) {
-        const f = this.byId.get(id); if (!f) continue;
+        const f = this.byId.get(id);
+        if (!f) continue;
         const b = figBounds(f);
-        if (b.min[0]<minX) minX=b.min[0]; if (b.min[1]<minY) minY=b.min[1]; if (b.min[2]<minZ) minZ=b.min[2];
-        if (b.max[0]>maxX) maxX=b.max[0]; if (b.max[1]>maxY) maxY=b.max[1]; if (b.max[2]>maxZ) maxZ=b.max[2];
+        if (b.min[0] < minX) minX = b.min[0];
+        if (b.min[1] < minY) minY = b.min[1];
+        if (b.min[2] < minZ) minZ = b.min[2];
+        if (b.max[0] > maxX) maxX = b.max[0];
+        if (b.max[1] > maxY) maxY = b.max[1];
+        if (b.max[2] > maxZ) maxZ = b.max[2];
       }
-      if (minX===Infinity) continue;
-      out.push({ key: `batch:${batch.key}`, min: [minX,minY,minZ], max: [maxX,maxY,maxZ], mesh: batch.mesh as unknown as Mesh, setVisible: (v) => { batch.mesh.visible = v; } });
+      if (minX === Infinity) continue;
+      out.push({
+        key: `batch:${batch.key}`,
+        min: [minX, minY, minZ],
+        max: [maxX, maxY, maxZ],
+        mesh: batch.mesh as unknown as Mesh,
+        setVisible: (v) => {
+          batch.mesh.visible = v;
+        },
+      });
     }
     for (const f of this.byId.values()) {
       if (f.batched || !f.mesh) continue;
       const b = figBounds(f);
-      out.push({ key: `fig:${f.id}`, min: b.min, max: b.max, mesh: f.mesh, setVisible: (v) => { f.mesh!.visible = v; } });
+      out.push({
+        key: `fig:${f.id}`,
+        min: b.min,
+        max: b.max,
+        mesh: f.mesh,
+        setVisible: (v) => {
+          f.mesh!.visible = v;
+        },
+      });
     }
     return out;
   }

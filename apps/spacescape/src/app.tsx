@@ -164,7 +164,11 @@ import {
   starterOperations,
   type SessionStats,
 } from "./session";
-import { DEFAULT_PLANET, DEFAULT_TERRAIN, type BaseFieldSpec } from "@big-mesh-studios/csg";
+import {
+  DEFAULT_PLANET,
+  DEFAULT_TERRAIN,
+  type BaseFieldSpec,
+} from "@big-mesh-studios/csg";
 import {
   DEFAULT_LOD_BANDS,
   DEFAULT_MESH_RESOLUTION,
@@ -1765,7 +1769,10 @@ export default function App() {
     let occlusionNextId = 1;
     const occlusionIdFor = (key: string): number => {
       let id = occlusionIds.get(key);
-      if (id === undefined) { id = occlusionNextId++; occlusionIds.set(key, id); }
+      if (id === undefined) {
+        id = occlusionNextId++;
+        occlusionIds.set(key, id);
+      }
       return id;
     };
     const previewMaterial = new MeshBasicMaterial({
@@ -2119,7 +2126,10 @@ export default function App() {
     let placeTerrain: boolean | undefined;
     let placeCaves: boolean | undefined;
     let placePlayBounds:
-      | { min: readonly [number, number, number]; max: readonly [number, number, number] }
+      | {
+          min: readonly [number, number, number];
+          max: readonly [number, number, number];
+        }
       | undefined;
     let placePreloadPlayBounds: boolean | undefined;
     let placeRestrictPlayerToPlayBounds: boolean | undefined;
@@ -2297,7 +2307,9 @@ export default function App() {
      * switch back starts them again — which is why each bake has a generation rather than the
      * pair of flags this used to need, and why a switch is visibly slow the first time each way.
      */
-    const effectiveBaseField = (spec: BaseFieldSpec | undefined): BaseFieldSpec | undefined => {
+    const effectiveBaseField = (
+      spec: BaseFieldSpec | undefined,
+    ): BaseFieldSpec | undefined => {
       if (placeTerrain === false) return undefined;
       if (spec === undefined || placeCaves !== false) return spec;
       if (spec.kind === "terrain") {
@@ -2690,8 +2702,12 @@ export default function App() {
       placePreloadPlayBounds = preloadPlayBounds;
       placeRestrictPlayerToPlayBounds = restrictPlayerToPlayBounds;
       const simpleMaterial =
-        lighting === "simple" || (lighting !== "full" && placeTerrain === false);
-      if (material.wantsPattern !== !simpleMaterial || material.simple !== simpleMaterial) {
+        lighting === "simple" ||
+        (lighting !== "full" && placeTerrain === false);
+      if (
+        material.wantsPattern !== !simpleMaterial ||
+        material.simple !== simpleMaterial
+      ) {
         material.wantsPattern = !simpleMaterial;
         material.simple = simpleMaterial;
         material.needsUpdate = true;
@@ -3062,7 +3078,10 @@ export default function App() {
       const refused = placeEditor.adopt(project);
       const summary = await startProject(project);
       if (demo.spawnHeading !== undefined) {
-        game.teleportPlayer({ x: spawn[0], y: spawn[1], z: spawn[2] }, demo.spawnHeading);
+        game.teleportPlayer(
+          { x: spawn[0], y: spawn[1], z: spawn[2] },
+          demo.spawnHeading,
+        );
       }
       return refused === null
         ? `${summary}\ncode     ${demo.entry} — /place:editor`
@@ -5015,8 +5034,24 @@ export default function App() {
 
       occlusionFrame++;
       const occludables = [
-        ...session.store.occludables().map((o) => ({ id: occlusionIdFor(o.key), min: o.min, max: o.max, mesh: (o as any).mesh, setVisible: o.setVisible })),
-        ...figures.occludables().map((o) => ({ id: occlusionIdFor(o.key), min: o.min, max: o.max, mesh: (o as any).mesh, setVisible: o.setVisible })),
+        ...session.store
+          .occludables()
+          .map((o) => ({
+            id: occlusionIdFor(o.key),
+            min: o.min,
+            max: o.max,
+            mesh: (o as any).mesh,
+            setVisible: o.setVisible,
+          })),
+        ...figures
+          .occludables()
+          .map((o) => ({
+            id: occlusionIdFor(o.key),
+            min: o.min,
+            max: o.max,
+            mesh: (o as any).mesh,
+            setVisible: o.setVisible,
+          })),
       ];
       // **Every pass culls for its own eye.** The feeds below each call `occlusion.cullFor` with
       // their own camera, so this reset is only the floor: the main pass's `update` at the end

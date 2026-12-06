@@ -564,7 +564,9 @@ export const createCommands = ({
       args: "[on|off]",
       run: (rest) => {
         const argument = readToggle(rest[0], "/occlusion");
-        return typeof argument === "string" ? argument : occlusion.enabled(argument);
+        return typeof argument === "string"
+          ? argument
+          : occlusion.enabled(argument);
       },
     },
     "/player:fly": {

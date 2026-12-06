@@ -675,8 +675,14 @@ describe("a place can stand things in the world", () => {
     );
     await host.load();
 
-    expect(set.get("bed")!.transform.orientation.z).toBeCloseTo(Math.SQRT1_2, 9);
-    expect(set.get("bed")!.transform.orientation.w).toBeCloseTo(Math.SQRT1_2, 9);
+    expect(set.get("bed")!.transform.orientation.z).toBeCloseTo(
+      Math.SQRT1_2,
+      9,
+    );
+    expect(set.get("bed")!.transform.orientation.w).toBeCloseTo(
+      Math.SQRT1_2,
+      9,
+    );
     host.dispose();
   });
 
@@ -696,8 +702,14 @@ describe("a place can stand things in the world", () => {
 
     expect(set.size).toBe(1);
     expect(host.lastProblem).toBeUndefined();
-    expect(set.get("bed")!.transform.orientation.x).toBeCloseTo(Math.SQRT1_2, 9);
-    expect(set.get("bed")!.transform.orientation.w).toBeCloseTo(Math.SQRT1_2, 9);
+    expect(set.get("bed")!.transform.orientation.x).toBeCloseTo(
+      Math.SQRT1_2,
+      9,
+    );
+    expect(set.get("bed")!.transform.orientation.w).toBeCloseTo(
+      Math.SQRT1_2,
+      9,
+    );
     host.dispose();
   });
 
