@@ -1424,7 +1424,7 @@
           "name": "pitch",
           "type": "number",
           "optional": true,
-          "doc": "Tilt from upright, in radians. Zero stands the panel up; `Math.PI / 2` lays it face-up. Applied after `yaw`, about the panel's own right axis. An attached panel still takes the entity's yaw but not any tilt the entity may have, because figures are positioned by a yaw alone."
+          "doc": "Tilt from upright, in radians. Zero stands the panel up; `Math.PI / 2` lays it face-up. Applied after `yaw`, about the panel's own right axis. An attached panel follows the entity's position and yaw, but not any pitch or roll the entity may have, because a panel carries a yaw and a pitch rather than a full orientation."
         },
         {
           "name": "width",
