@@ -50,7 +50,7 @@ import {
   Quaternion,
   Vector3,
 } from "@random-mesh/rmsl/scene";
-import type { Material, Scene } from "@random-mesh/rmsl/scene";
+import type { BufferGeometry, Material, Scene } from "@random-mesh/rmsl/scene";
 
 import type { Quat, Vec3 } from "@big-mesh-studios/core";
 
@@ -91,7 +91,14 @@ export interface Figure {
   readonly solid: boolean;
   /** What to call it in a prompt. Absent for a prop, which has no name. */
   readonly name: string | undefined;
-  /** The drawn mesh, or `undefined` for a model with no surface in its own box. */
+  /**
+   * The drawn mesh, or `undefined` when this figure has no standalone mesh.
+   *
+   * **A static figure is `batched` and has no `mesh` of its own** — it is drawn as one instance
+   * of an `InstancedMesh` shared with every figure of the same model and resolution. A model
+   * with no surface in its own box is `undefined` too, and so is a batched figure; `batched`
+   * distinguishes the two.
+   */
   readonly mesh: Mesh | undefined;
   /** True when this figure is rendered as part of a static instanced batch. */
   readonly batched: boolean;
@@ -135,9 +142,8 @@ export interface FigureSpec {
  */
 type FigureBatch = {
   key: string;
-  model: FigureModel;
-  resolution?: number;
-  mode?: MeshMode;
+  /** The model's shared geometry for this batch's resolution and mode. Never copied per instance. */
+  geometry: BufferGeometry;
   mesh: InstancedMesh;
   ids: string[];
 };
@@ -212,27 +218,28 @@ export class FigureSet {
     const key = this.batchKey(spec);
     const existing = this.batches.get(key);
     if (existing) return existing;
+    // **One `draw` per batch, and the geometry is kept rather than asked for again.** The
+    // model library answers a repeated request from its cache, but a caller is entitled to a
+    // model whose `draw` does real work, so this class asks once and reuses the result for
+    // every instance and every rebuild.
     const base = spec.model.draw(
       this.material,
       spec.meshResolution,
       spec.meshMode,
     );
     if (base === undefined) return undefined;
-    // Use InstancedMesh with count 0 initially; we'll grow by recreating? rmsl InstancedMesh has fixed count.
-    // We'll allocate in chunks.
-    const mesh = new InstancedMesh(base.geometry, this.material, 0);
+    const geometry = base.geometry;
+    // Start empty; `rebuildBatchMesh` replaces this with the real count on the first add.
+    const mesh = new InstancedMesh(geometry, this.material, 0);
     mesh.count = 0;
     this.group.add(mesh);
     const batch: FigureBatch = {
       key,
-      model: spec.model,
-      resolution: spec.meshResolution,
-      mode: spec.meshMode,
+      geometry,
       mesh,
       ids: [],
     };
     this.batches.set(key, batch);
-    // base mesh was just a wrapper around shared geometry; remove it, don't dispose geometry
     return batch;
   }
 
@@ -242,16 +249,11 @@ export class FigureSet {
   }
 
   private rebuildBatchMesh(batch: FigureBatch): void {
-    // Recreate InstancedMesh with new count (rmsl count is fixed-ish; safest to recreate)
+    // Recreate InstancedMesh with new count (rmsl count is fixed-ish; safest to recreate).
+    // **The geometry is the batch's, not a fresh `draw`**, so this never re-asks the model.
     const old = batch.mesh;
     this.group.remove(old);
-    const base = batch.model.draw(this.material, batch.resolution, batch.mode);
-    if (base === undefined) {
-      batch.ids = [];
-      batch.mesh = old;
-      return;
-    }
-    const mesh = new InstancedMesh(base.geometry, this.material, Math.max(1, batch.ids.length));
+    const mesh = new InstancedMesh(batch.geometry, this.material, Math.max(1, batch.ids.length));
     mesh.count = batch.ids.length;
     for (let i = 0; i < batch.ids.length; i++) {
       const fig = this.byId.get(batch.ids[i]!);
@@ -330,16 +332,15 @@ export class FigureSet {
         batch.mesh.setMatrixAt(info.index, zero);
         batch.mesh.instanceMatrix.needsUpdate = true;
         this.hiddenBatchHighlight = { id: figure.id, key: info.key, index: info.index };
-      }
-      const base = figure.model.draw(this.highlighted, figure.meshResolution, figure.meshMode);
-      if (base) {
-        base.material = this.highlighted;
-        this.applyTransform(base, {
+        // **The batch's own geometry, not another `draw`.** The overlay is one more mesh
+        // reading the same buffers; that is the sharing the batching exists to preserve.
+        const overlay = new Mesh(batch.geometry, this.highlighted);
+        this.applyTransform(overlay, {
           ...figure.transform,
           scale: figure.transform.scale * 1.002,
         });
-        this.highlightMesh = base;
-        this.group.add(base);
+        this.highlightMesh = overlay;
+        this.group.add(overlay);
       }
       return;
     }

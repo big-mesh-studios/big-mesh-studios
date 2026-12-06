@@ -81,6 +81,21 @@ const materials = () => {
   return { plain, tinted, set: new FigureSet(plain, tinted) };
 };
 
+/** Every geometry the set actually draws, whether standalone or instanced. */
+const drawnGeometries = (set: FigureSet): Set<BufferGeometry> =>
+  new Set(
+    set.group.children
+      .filter((child): child is Mesh => child instanceof Mesh)
+      .map((child) => child.geometry),
+  );
+
+/** The drawn meshes using a particular material. */
+const meshesWithMaterial = (set: FigureSet, material: NodeMaterial): Mesh[] =>
+  set.group.children.filter(
+    (child): child is Mesh =>
+      child instanceof Mesh && child.material === material,
+  );
+
 describe("FigureSet", () => {
   it("adds a figure, and refuses a second one with the same id", () => {
     const figures = new FigureSet(material());
@@ -258,12 +273,26 @@ describe("FigureSet", () => {
   });
 
   it("tints exactly the figure it is aimed at, and no other", () => {
-    // **One field on one mesh.** The geometry is still the model's and still shared, which is
-    // the property that makes twelve fridges cost one fridge.
+    // **One field on one mesh.** This is the non-batched path: a prop explicitly made
+    // non-static (a prop that moves) keeps a `Mesh` of its own, and the tint is a material
+    // swap on it. A batched prop is tinted with a shared-geometry overlay instead; that path
+    // is covered by the batching test below.
     const { plain, tinted, set } = materials();
     const ball = model(1);
-    set.add({ id: "a", kind: "prop", model: ball, at: { x: 0, y: 0, z: 0 } });
-    set.add({ id: "b", kind: "prop", model: ball, at: { x: 0, y: 0, z: 30 } });
+    set.add({
+      id: "a",
+      kind: "prop",
+      static: false,
+      model: ball,
+      at: { x: 0, y: 0, z: 0 },
+    });
+    set.add({
+      id: "b",
+      kind: "prop",
+      static: false,
+      model: ball,
+      at: { x: 0, y: 0, z: 30 },
+    });
 
     set.aim("a");
     expect(set.get("a")!.mesh!.material).toBe(tinted);
@@ -283,10 +312,45 @@ describe("FigureSet", () => {
     expect(set.aimed).toBeUndefined();
   });
 
+  it("batches static props into one instanced draw, and tints with a shared-geometry overlay", () => {
+    // **Props are static by default**, so three placements of one model are one instanced
+    // draw. A tint cannot be a material swap on a mesh that does not exist, so the aimed
+    // figure is hidden in the batch and drawn as one overlay mesh over the same geometry.
+    const { plain, tinted, set } = materials();
+    const ball = model(1);
+    for (let i = 0; i < 3; i++) {
+      set.add({
+        id: `p${i}`,
+        kind: "prop",
+        model: ball,
+        at: { x: i, y: 0, z: 0 },
+      });
+    }
+
+    for (const figure of set.list()) {
+      expect(figure.batched).toBe(true);
+      expect(figure.mesh).toBeUndefined();
+    }
+    expect(set.group.children).toHaveLength(1);
+    expect(drawnGeometries(set).size).toBe(1);
+
+    set.aim("p1");
+    expect(set.aimed?.id).toBe("p1");
+    // One batch with the plain material, one overlay with the tint, and still one geometry.
+    expect(meshesWithMaterial(set, plain)).toHaveLength(1);
+    expect(meshesWithMaterial(set, tinted)).toHaveLength(1);
+    expect(drawnGeometries(set).size).toBe(1);
+
+    set.aim(undefined);
+    expect(meshesWithMaterial(set, tinted)).toHaveLength(0);
+    expect(set.aimed).toBeUndefined();
+  });
+
   it("leaves the geometry shared while it tints", () => {
     // **The mechanism from ADR 0047, under the one operation that could undo it.** A tint
     // implemented by cloning the geometry would pass every test above and quietly give a place
-    // with twelve of one model twelve models' worth of buffers.
+    // with twelve of one model twelve models' worth of buffers. This counts the geometries the
+    // set actually draws, so it covers the instanced batch and the aim overlay together.
     const { set } = materials();
     const ball = model(1);
     for (let i = 0; i < 12; i++) {
@@ -299,10 +363,11 @@ describe("FigureSet", () => {
     }
     set.aim("i7");
 
-    const geometries = new Set(
-      set.list().map((figure) => figure.mesh!.geometry),
-    );
-    expect(geometries.size, "twelve tinted-or-not, one geometry").toBe(1);
+    expect(set.list().every((figure) => figure.batched)).toBe(true);
+    expect(
+      drawnGeometries(set).size,
+      "twelve tinted-or-not, one geometry",
+    ).toBe(1);
   });
 
   it("clears the tint when the aimed figure is taken out", () => {
@@ -323,7 +388,7 @@ describe("FigureSet", () => {
 
   it("treats an unknown id as aimed at nothing rather than as an error", () => {
     // **A frame's worth of staleness, which is the only way an unknown id arrives here.**
-    const { plain, set } = materials();
+    const { tinted, set } = materials();
     set.add({
       id: "a",
       kind: "prop",
@@ -333,7 +398,9 @@ describe("FigureSet", () => {
     set.aim("gone");
 
     expect(set.aimed).toBeUndefined();
-    expect(set.get("a")!.mesh!.material).toBe(plain);
+    // The batch is still there and nothing wear the tint.
+    expect(set.group.children).toHaveLength(1);
+    expect(meshesWithMaterial(set, tinted)).toHaveLength(0);
   });
 
   it("finds what the crosshair is on", () => {
