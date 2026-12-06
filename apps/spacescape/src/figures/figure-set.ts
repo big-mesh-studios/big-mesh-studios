@@ -52,15 +52,15 @@ import {
 } from "@random-mesh/rmsl/scene";
 import type { Material, Scene } from "@random-mesh/rmsl/scene";
 
-import type { Vec3 } from "@big-mesh-studios/core";
+import type { Quat, Vec3 } from "@big-mesh-studios/core";
 
 import type { FigureModel } from "../places/model-library";
 import type { MeshMode } from "@big-mesh-studios/meshing";
 
 import {
   nearestFigureDistance,
+  orientationFromYaw,
   toWorld,
-  transformYaw,
   type FigureTransform,
 } from "./figure";
 import {
@@ -105,6 +105,8 @@ export interface FigureSpec {
   readonly kind: FigureKind;
   readonly model: FigureModel;
   readonly at: Vec3;
+  /** The figure's full orientation, when a script or a level has one. */
+  readonly orientation?: Quat;
   readonly yaw?: number;
   readonly scale?: number;
   /**
@@ -197,7 +199,7 @@ export class FigureSet {
 
   private matrixFor(transform: FigureTransform): Matrix4 {
     const m = new Matrix4();
-    const q = transformYaw(transform.yaw);
+    const q = transform.orientation;
     m.compose(
       new Vector3(transform.at.x, transform.at.y, transform.at.z),
       new Quaternion(q.x, q.y, q.z, q.w),
@@ -366,7 +368,7 @@ export class FigureSet {
 
     const transform: FigureTransform = {
       at: { ...spec.at },
-      yaw: spec.yaw ?? 0,
+      orientation: spec.orientation ?? orientationFromYaw(spec.yaw ?? 0),
       scale: spec.scale ?? 1,
     };
     const wantsBatch = this.isStatic(spec);
@@ -451,16 +453,37 @@ export class FigureSet {
     if (figure === undefined) return false;
 
     figure.transform.at = { ...at };
-    if (yaw !== undefined) figure.transform.yaw = yaw;
+    if (yaw !== undefined) figure.transform.orientation = orientationFromYaw(yaw);
+    this.refreshTransform(figure);
+    return true;
+  }
+
+  /**
+   * Turns a figure without moving it.
+   *
+   * **Separate from `move`, because a script that lays a patient down has not moved it.** The
+   * two writes are independent, so a place that wants both writes both and each stays a single
+   * number of fields on the wire.
+   */
+  orient(id: string, orientation: Quat): boolean {
+    const figure = this.byId.get(id);
+    if (figure === undefined) return false;
+
+    figure.transform.orientation = orientation;
+    this.refreshTransform(figure);
+    return true;
+  }
+
+  /** Writes a figure's current placement back to whatever draws it. */
+  private refreshTransform(figure: Figure): void {
     if (figure.batched) {
-      const info = this.batchOf.get(id);
+      const info = this.batchOf.get(figure.id);
       const batch = info ? this.batches.get(info.key) : undefined;
       if (batch && info) this.setBatchInstance(batch, info.index, figure.transform);
     } else if (figure.mesh !== undefined) {
       this.applyTransform(figure.mesh, figure.transform);
     }
-    if (this.highlightedId === id) this.refreshHighlight();
-    return true;
+    if (this.highlightedId === figure.id) this.refreshHighlight();
   }
 
   /** Whether that id is taken. Cheaper than `get` for a check that only wants a yes. */
@@ -577,15 +600,28 @@ export class FigureSet {
     const out: Array<{ key: string; min: [number, number, number]; max: [number, number, number]; mesh: Mesh; setVisible(v: boolean): void }> = [];
     const figBounds = (f: Figure) => {
       const b = f.model.bounds;
-      const cx = (b.min.x + b.max.x) / 2, cy = (b.min.y + b.max.y) / 2, cz = (b.min.z + b.max.z) / 2;
-      const hx = (b.max.x - b.min.x) / 2, hy = (b.max.y - b.min.y) / 2, hz = (b.max.z - b.min.z) / 2;
-      const c = Math.cos(f.transform.yaw), s = Math.sin(f.transform.yaw);
-      const rcx = cx * c + cz * s, rcz = -cx * s + cz * c;
-      const rhx = Math.abs(c) * hx + Math.abs(s) * hz;
-      const rhz = Math.abs(s) * hx + Math.abs(c) * hz;
-      const sc = f.transform.scale;
-      const wx = f.transform.at.x + rcx * sc, wy = f.transform.at.y + cy * sc, wz = f.transform.at.z + rcz * sc;
-      return { min: [wx - rhx * sc, wy - hy * sc, wz - rhz * sc] as [number, number, number], max: [wx + rhx * sc, wy + hy * sc, wz + rhz * sc] as [number, number, number] };
+      let minX = Infinity, minY = Infinity, minZ = Infinity;
+      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      // **The eight corners, rotated by the figure's own arithmetic.** A half-extent
+      // calculation is the yaw-only shortcut and is wrong for a figure laid on its side; the
+      // corner transform is exact for any orientation and eight points is nothing.
+      for (const x of [b.min.x, b.max.x]) {
+        for (const y of [b.min.y, b.max.y]) {
+          for (const z of [b.min.z, b.max.z]) {
+            const p = toWorld(f.transform, { x, y, z });
+            if (p.x < minX) minX = p.x;
+            if (p.y < minY) minY = p.y;
+            if (p.z < minZ) minZ = p.z;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y > maxY) maxY = p.y;
+            if (p.z > maxZ) maxZ = p.z;
+          }
+        }
+      }
+      return {
+        min: [minX, minY, minZ] as [number, number, number],
+        max: [maxX, maxY, maxZ] as [number, number, number],
+      };
     };
     for (const batch of this.batches.values()) {
       let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity;
@@ -629,12 +665,8 @@ export class FigureSet {
     // **Written through a `Quaternion` rather than a copy, because the two are different
     // types**: a `Quat` from `@big-mesh-studios/core` is four plain numbers and rmsl's is a
     // class with twenty methods. `set` takes the four numbers in the order they are stored.
-    mesh.quaternion.set(
-      transformYaw(transform.yaw).x,
-      transformYaw(transform.yaw).y,
-      transformYaw(transform.yaw).z,
-      transformYaw(transform.yaw).w,
-    );
+    const q = transform.orientation;
+    mesh.quaternion.set(q.x, q.y, q.z, q.w);
     // **Uniform, and set from the transform rather than left at one.** A `Mesh`'s scale defaults
     // to one and a placement's does not, and a figure silently drawn at the wrong size is the
     // kind of thing nobody notices until two of them are side by side.

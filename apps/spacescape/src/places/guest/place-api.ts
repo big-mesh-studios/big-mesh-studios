@@ -184,6 +184,9 @@ export type PlaceShape = {
 /** A position, as three plain numbers — an array, because that is what JSON makes of it. */
 export type Vec3Like = readonly [number, number, number];
 
+/** A unit quaternion `[x, y, z, w]`, the form a figure's orientation crosses the wire in. */
+export type QuatLike = readonly [number, number, number, number];
+
 /**
  * A shape's own dimensions, as an object.
  *
@@ -240,7 +243,7 @@ export interface CreateShapeOptions {
   /** How far the edge blends. Above 0.25 the stored box is smaller than the shape's reach. */
   readonly softness?: number;
   /** A unit quaternion. */
-  readonly orientation?: readonly [number, number, number, number];
+  readonly orientation?: QuatLike;
   /** A colour, 0 to 255 per channel. */
   readonly colour?: {
     readonly r: number;
@@ -462,6 +465,24 @@ export interface CreateEntityOptions {
   /** A turn about up, in radians. Omitted means no turn. */
   readonly yaw?: number;
   /**
+   * A tip forward or back, in radians. With `roll`, for an author who does not think in
+   * quaternions; the library turns the three angles into `orientation` before dispatch.
+   */
+  readonly pitch?: number;
+  /** A lean left or right, in radians. */
+  readonly roll?: number;
+  /**
+   * The general form, and mutually exclusive with `yaw`/`pitch`/`roll`.
+   *
+   * **A unit quaternion, not three angles**, so a script that composes rotations with the
+   * `Quaternion` helper sends the one thing the host applies. The host refuses a payload that
+   * says both, rather than choosing for the script.
+   *
+   * A `Quaternion` is accepted as well as its `[x, y, z, w]` array; the library converts it
+   * before dispatch, so the object never crosses the wire.
+   */
+  readonly orientation?: QuatLike | Quaternion;
+  /**
    * Uniform, about its own origin.
    *
    * **Not a resize.** A figure's shape is baked into its model, so this is for a place that
@@ -510,6 +531,53 @@ export interface CreateNpcOptions extends CreateEntityOptions {
   readonly name: string;
 }
 
+/**
+ * The rotation fields a create call sends: one representation, chosen here rather than on the
+ * wire.
+ *
+ * **`orientation` wins over nothing — a payload that has both is refused.** The guest is the
+ * only place the Euler sugar exists, because the host has no business carrying two ways to say
+ * the same rotation and every peer must read the same effect. A number here and a quaternion
+ * there would be the same placement written differently.
+ */
+const rotationOf = (options: {
+  readonly yaw?: number;
+  readonly pitch?: number;
+  readonly roll?: number;
+  readonly orientation?: QuatLike | Quaternion;
+}): { readonly yaw?: number; readonly orientation?: QuatLike } => {
+  if (options.orientation !== undefined) {
+    if (
+      options.yaw !== undefined ||
+      options.pitch !== undefined ||
+      options.roll !== undefined
+    ) {
+      throw new Error(
+        "an entity takes either an orientation or yaw/pitch/roll, not both",
+      );
+    }
+    // **A `Quaternion` is converted here**, for the same reason `setEntityOrientation`
+    // does: the helper is the obvious thing to reach for, and what crosses the wire must
+    // be four numbers rather than a table with methods on it.
+    return {
+      orientation:
+        options.orientation instanceof Quaternion
+          ? options.orientation.toArray()
+          : options.orientation,
+    };
+  }
+  if (options.pitch !== undefined || options.roll !== undefined) {
+    return {
+      orientation: Quaternion.fromEuler(
+        options.yaw ?? 0,
+        options.pitch ?? 0,
+        options.roll ?? 0,
+      ).toArray(),
+    };
+  }
+  return options.yaw === undefined ? {} : { yaw: options.yaw };
+};
+
 /** Stands a prop in the world, from one of the place's attached models. */
 export const createProp = (options: CreatePropOptions): void => {
   ask("entity-add", {
@@ -517,7 +585,7 @@ export const createProp = (options: CreatePropOptions): void => {
     model: options.model,
     kind: "prop",
     at: options.at,
-    ...(options.yaw === undefined ? {} : { yaw: options.yaw }),
+    ...rotationOf(options),
     ...(options.scale === undefined ? {} : { scale: options.scale }),
     ...(options.meshResolution === undefined
       ? {}
@@ -535,7 +603,7 @@ export const createNpc = (options: CreateNpcOptions): void => {
     kind: "npc",
     at: options.at,
     name: options.name,
-    ...(options.yaw === undefined ? {} : { yaw: options.yaw }),
+    ...rotationOf(options),
     ...(options.scale === undefined ? {} : { scale: options.scale }),
     ...(options.meshResolution === undefined
       ? {}
@@ -560,6 +628,29 @@ export const moveEntity = (id: string, at: Vec3Like, yaw?: number): void => {
     id,
     at,
     ...(yaw === undefined ? {} : { yaw }),
+  });
+};
+
+/**
+ * Turns whatever is standing under `id`, in place.
+ *
+ * **A separate call from `moveEntity`, because a patient laid in a bed has not moved.** The
+ * quaternion is the general form; `Quaternion.fromEuler`, `fromAxisAngle` and `multiply` build
+ * one without crossing to the host to do the arithmetic.
+ *
+ * Passing a `Quaternion` is accepted as well as its `[x, y, z, w]` array, because the helper is
+ * the obvious thing to reach for and its `toArray` is the wire form.
+ */
+export const setEntityOrientation = (
+  id: string,
+  orientation: QuatLike | Quaternion,
+): void => {
+  ask("entity-orient", {
+    id,
+    orientation:
+      orientation instanceof Quaternion
+        ? orientation.toArray()
+        : orientation,
   });
 };
 
@@ -1568,6 +1659,174 @@ export class Vector3 {
 
   equals(other: Vector3): boolean {
     return this.x === other.x && this.y === other.y && this.z === other.z;
+  }
+}
+
+/**
+ * A unit quaternion, for a place that turns a figure in more than one axis.
+ *
+ * **Guest-side only and never crosses the boundary as an object**, for the same reason
+ * `Vector3` is: an orientation crosses as `[x, y, z, w]`, which `toArray` produces and every
+ * function that takes one accepts. Keeping the arithmetic in the guest is what makes
+ * `Quaternion.fromEuler(...)` a local expression rather than an effect and a reply.
+ *
+ * **Y-then-X-then-Z**, matching `orientationFromEuler` in the engine and the Luau twin. The
+ * order matters: a lay-down composed in a different order is a different pose.
+ */
+export class Quaternion {
+  constructor(
+    readonly x: number,
+    readonly y: number,
+    readonly z: number,
+    readonly w: number,
+  ) {}
+
+  static identity(): Quaternion {
+    return new Quaternion(0, 0, 0, 1);
+  }
+
+  static fromArray(values: QuatLike): Quaternion {
+    return new Quaternion(values[0], values[1], values[2], values[3]);
+  }
+
+  static fromAxisAngle(axis: Vector3, radians: number): Quaternion {
+    const length = axis.length;
+    if (length === 0) return Quaternion.identity();
+    const half = radians / 2;
+    const s = Math.sin(half) / length;
+    return new Quaternion(axis.x * s, axis.y * s, axis.z * s, Math.cos(half));
+  }
+
+  static fromEuler(yaw: number, pitch: number, roll: number): Quaternion {
+    const cy = Math.cos(yaw / 2);
+    const sy = Math.sin(yaw / 2);
+    const cp = Math.cos(pitch / 2);
+    const sp = Math.sin(pitch / 2);
+    const cr = Math.cos(roll / 2);
+    const sr = Math.sin(roll / 2);
+    // Y * X * Z, expanded — the same expression the engine uses.
+    return new Quaternion(
+      sp * cy * cr + cp * sy * sr,
+      cp * sy * cr - sp * cy * sr,
+      cp * cy * sr - sp * sy * cr,
+      cp * cy * cr + sp * sy * sr,
+    );
+  }
+
+  /** `a` after `b`: the rotation that applies `b` first and `a` second. */
+  static multiply(a: Quaternion, b: Quaternion): Quaternion {
+    return new Quaternion(
+      a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+      a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+      a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+      a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+    );
+  }
+
+  multiply(other: Quaternion): Quaternion {
+    return Quaternion.multiply(this, other);
+  }
+
+  /** The inverse rotation, for a unit quaternion. */
+  conjugate(): Quaternion {
+    return new Quaternion(-this.x, -this.y, -this.z, this.w);
+  }
+
+  get length(): number {
+    return Math.sqrt(
+      this.x * this.x + this.y * this.y + this.z * this.z + this.w * this.w,
+    );
+  }
+
+  normalize(): Quaternion {
+    const length = this.length;
+    return length === 0
+      ? Quaternion.identity()
+      : new Quaternion(
+          this.x / length,
+          this.y / length,
+          this.z / length,
+          this.w / length,
+        );
+  }
+
+  /** Rotates a vector by this quaternion, in the vector's own coordinates. */
+  rotate(vector: Vector3): Vector3 {
+    const tx = 2 * (this.y * vector.z - this.z * vector.y);
+    const ty = 2 * (this.z * vector.x - this.x * vector.z);
+    const tz = 2 * (this.x * vector.y - this.y * vector.x);
+    return new Vector3(
+      vector.x + this.w * tx + (this.y * tz - this.z * ty),
+      vector.y + this.w * ty + (this.z * tx - this.x * tz),
+      vector.z + this.w * tz + (this.x * ty - this.y * tx),
+    );
+  }
+
+  /** The shortest-arc interpolation between two orientations. */
+  slerp(other: Quaternion, t: number): Quaternion {
+    let dot =
+      this.x * other.x +
+      this.y * other.y +
+      this.z * other.z +
+      this.w * other.w;
+    let ox = other.x;
+    let oy = other.y;
+    let oz = other.z;
+    let ow = other.w;
+    if (dot < 0) {
+      dot = -dot;
+      ox = -ox;
+      oy = -oy;
+      oz = -oz;
+      ow = -ow;
+    }
+    if (dot > 0.9995) {
+      return new Quaternion(
+        this.x + (ox - this.x) * t,
+        this.y + (oy - this.y) * t,
+        this.z + (oz - this.z) * t,
+        this.w + (ow - this.w) * t,
+      ).normalize();
+    }
+    const theta = Math.acos(Math.max(-1, Math.min(1, dot)));
+    const sin = Math.sin(theta);
+    const a = Math.sin((1 - t) * theta) / sin;
+    const b = Math.sin(t * theta) / sin;
+    return new Quaternion(
+      this.x * a + ox * b,
+      this.y * a + oy * b,
+      this.z * a + oz * b,
+      this.w * a + ow * b,
+    );
+  }
+
+  /** Y-X-Z Euler angles in radians, the same read-out the engine uses. */
+  toEuler(): { yaw: number; pitch: number; roll: number } {
+    const sinPitch = 2 * (this.w * this.x - this.y * this.z);
+    const pitch = Math.asin(Math.max(-1, Math.min(1, sinPitch)));
+    const yaw = Math.atan2(
+      2 * (this.w * this.y + this.x * this.z),
+      1 - 2 * (this.x * this.x + this.y * this.y),
+    );
+    const roll = Math.atan2(
+      2 * (this.w * this.z + this.x * this.y),
+      1 - 2 * (this.x * this.x + this.z * this.z),
+    );
+    return { yaw, pitch, roll };
+  }
+
+  /** The plain quadruple every crossing to the host takes. */
+  toArray(): QuatLike {
+    return [this.x, this.y, this.z, this.w];
+  }
+
+  equals(other: Quaternion): boolean {
+    return (
+      this.x === other.x &&
+      this.y === other.y &&
+      this.z === other.z &&
+      this.w === other.w
+    );
   }
 }
 

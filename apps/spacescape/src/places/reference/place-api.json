@@ -955,6 +955,26 @@
       "returns": "void"
     },
     {
+      "name": "setEntityOrientation",
+      "signature": "(id: string, orientation: QuatLike | Quaternion): void",
+      "doc": "Turns whatever is standing under `id`, in place. **A separate call from `moveEntity`, because a patient laid in a bed has not moved.** The quaternion is the general form; `Quaternion.fromEuler`, `fromAxisAngle` and `multiply` build one without crossing to the host to do the arithmetic. Passing a `Quaternion` is accepted as well as its `[x, y, z, w]` array, because the helper is the obvious thing to reach for and its `toArray` is the wire form.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "optional": false,
+          "doc": ""
+        },
+        {
+          "name": "orientation",
+          "type": "QuatLike | Quaternion",
+          "optional": false,
+          "doc": ""
+        }
+      ],
+      "returns": "void"
+    },
+    {
       "name": "setEntityUseDuration",
       "signature": "(id: string, seconds: number): void",
       "doc": "Sets the hold time before using this entity completes. A duration of zero keeps use instant.",
@@ -1229,6 +1249,24 @@
           "doc": "A turn about up, in radians. Omitted means no turn."
         },
         {
+          "name": "pitch",
+          "type": "number",
+          "optional": true,
+          "doc": "A tip forward or back, in radians. With `roll`, for an author who does not think in quaternions; the library turns the three angles into `orientation` before dispatch."
+        },
+        {
+          "name": "roll",
+          "type": "number",
+          "optional": true,
+          "doc": "A lean left or right, in radians."
+        },
+        {
+          "name": "orientation",
+          "type": "QuatLike | Quaternion",
+          "optional": true,
+          "doc": "The general form, and mutually exclusive with `yaw`/`pitch`/`roll`. **A unit quaternion, not three angles**, so a script that composes rotations with the `Quaternion` helper sends the one thing the host applies. The host refuses a payload that says both, rather than choosing for the script. A `Quaternion` is accepted as well as its `[x, y, z, w]` array; the library converts it before dispatch, so the object never crosses the wire."
+        },
+        {
           "name": "scale",
           "type": "number",
           "optional": true,
@@ -1239,6 +1277,12 @@
           "type": "number",
           "optional": true,
           "doc": "The voxel size to mesh this model at, in world units. **A quality override rather than a size.** The model has its own default derived from its own dimensions; a model authored in `sdf-modeller` is small in this world's units and can need a finer grid than that default to keep its thin parts. Omitted means the model decides."
+        },
+        {
+          "name": "meshMode",
+          "type": "\"surface-nets\" | \"marching-cubes\" | \"csg\"",
+          "optional": true,
+          "doc": "Which mesher to use for this figure's geometry. **Absent means the model's own default.** A prop that wants the exact, hard-edged CSG mesh for a flat-surfaced model says so here."
         }
       ],
       "union": [],
@@ -1484,7 +1528,7 @@
         },
         {
           "name": "orientation",
-          "type": "readonly [number, number, number, number]",
+          "type": "QuatLike",
           "optional": true,
           "doc": "A unit quaternion."
         },
@@ -1741,6 +1785,22 @@
       "union": [],
       "alternatives": [],
       "type": ""
+    },
+    {
+      "name": "Quaternion",
+      "doc": "A unit quaternion, for a place that turns a figure in more than one axis. **Guest-side only and never crosses the boundary as an object**, for the same reason `Vector3` is: an orientation crosses as `[x, y, z, w]`, which `toArray` produces and every function that takes one accepts. Keeping the arithmetic in the guest is what makes `Quaternion.fromEuler(...)` a local expression rather than an effect and a reply. **Y-then-X-then-Z**, matching `orientationFromEuler` in the engine and the Luau twin. The order matters: a lay-down composed in a different order is a different pose.",
+      "members": [],
+      "union": [],
+      "alternatives": [],
+      "type": ""
+    },
+    {
+      "name": "QuatLike",
+      "doc": "A unit quaternion `[x, y, z, w]`, the form a figure's orientation crosses the wire in.",
+      "members": [],
+      "union": [],
+      "alternatives": [],
+      "type": "readonly [number, number, number, number]"
     },
     {
       "name": "RayHit",
@@ -2146,6 +2206,11 @@
       "name": "MAX_LIGHTS",
       "value": "256",
       "doc": "How many lights may exist at once, across every place. **Far more than are drawn.** `MAX_DRAWN_LIGHTS` in `render/point-lights.ts` is eight, and this is 256 — so a place may keep a far larger set than any frame can show and the host picks the nearest few. The gap is deliberate and it is the same reasoning as `MAX_ZONES`: the cost of a light nobody can see is a sort, while the cost of a limit low enough to need no selection would be a place that cannot light a corridor and a courtyard at once. A cap on the *held* count rather than on lights ever created, for the same reason as `MAX_PENDING_TIMERS`: only the ones currently existing cost anything."
+    },
+    {
+      "name": "MAX_LOAD_MS",
+      "value": "10000",
+      "doc": "How long a place's top-level load may run, in milliseconds. **Larger than a step budget, because load is one-time initialization.** A place may create many shapes/lights/entities during top-level execution; on slower machines this can exceed a frame-step budget while still being perfectly healthy. Compile is already unbounded outside the VM deadline; this covers load+top-level execution."
     },
     {
       "name": "MAX_MEDIUM_PUSH",

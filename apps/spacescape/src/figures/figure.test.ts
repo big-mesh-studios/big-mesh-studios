@@ -4,9 +4,10 @@ import {
   figureDistance,
   figureReach,
   nearestFigureDistance,
+  orientationFromEuler,
+  orientationFromYaw,
   toLocal,
   toWorld,
-  transformYaw,
   type FigureTransform,
 } from "./figure";
 
@@ -16,7 +17,23 @@ const at = (
   z: number,
   yaw = 0,
   scale = 1,
-): FigureTransform => ({ at: { x, y, z }, yaw, scale });
+): FigureTransform => ({
+  at: { x, y, z },
+  orientation: orientationFromYaw(yaw),
+  scale,
+});
+
+/** A transform with the full three angles, for the tests that are not about a turn alone. */
+const euler = (
+  yaw: number,
+  pitch: number,
+  roll: number,
+  scale = 1,
+): FigureTransform => ({
+  at: { x: 0, y: 0, z: 0 },
+  orientation: orientationFromEuler(yaw, pitch, roll),
+  scale,
+});
 
 /** A two-by-two-by-two box, which is `half` of one rather than its size. */
 const HALF = { x: 1, y: 1, z: 1 };
@@ -46,6 +63,18 @@ describe("toLocal and toWorld", () => {
     const t = at(0, 5, 0, Math.PI / 3);
     const back = toLocal(t, toWorld(t, { x: 2, y: 7, z: -1 }));
     expect(back.y).toBeCloseTo(7, 9);
+  });
+
+  it("round-trips a figure laid on its side, where yaw alone would not", () => {
+    // **The reason the transform is a quaternion**: a patient pitched into a bed is not
+    // expressible as a yaw, and a `toLocal` that only turned about Y would disagree with the
+    // mesh that was actually laid down.
+    const t = euler(0.7, -Math.PI / 2, 0.3);
+    const p = { x: 3, y: -2, z: 5 };
+    const back = toLocal(t, toWorld(t, p));
+    expect(back.x).toBeCloseTo(p.x, 9);
+    expect(back.y).toBeCloseTo(p.y, 9);
+    expect(back.z).toBeCloseTo(p.z, 9);
   });
 });
 
@@ -88,6 +117,16 @@ describe("figureDistance", () => {
     expect(
       figureDistance(turned, { x: 4, y: 1, z: 1 }, { x: 3, y: 0, z: 0 }),
     ).toBeGreaterThan(0);
+  });
+
+  it("pitches the box too, because a figure lying down is not a figure standing up", () => {
+    // A box long in Y. Three units up is inside it standing; pitched onto its side, the same
+    // world point is beyond the box's now-short vertical extent.
+    const standing = at(0, 0, 0);
+    const lying = euler(0, Math.PI / 2, 0);
+    const tall = { x: 1, y: 4, z: 1 };
+    expect(figureDistance(standing, tall, { x: 0, y: 3, z: 0 })).toBeLessThan(0);
+    expect(figureDistance(lying, tall, { x: 0, y: 3, z: 0 })).toBeGreaterThan(0);
   });
 
   it("scales the box with the figure", () => {
@@ -156,15 +195,30 @@ describe("nearestFigureDistance", () => {
   });
 });
 
-describe("transformYaw", () => {
+describe("orientationFromYaw", () => {
   it("is the identity at no turn and a half turn at ninety degrees", () => {
-    const none = transformYaw(0);
+    const none = orientationFromYaw(0);
     expect(none.x).toBeCloseTo(0, 9);
     expect(none.y).toBeCloseTo(0, 9);
     expect(none.w).toBeCloseTo(1, 9);
 
-    const quarter = transformYaw(Math.PI / 2);
+    const quarter = orientationFromYaw(Math.PI / 2);
     expect(quarter.y).toBeCloseTo(Math.SQRT1_2, 9);
     expect(quarter.w).toBeCloseTo(Math.SQRT1_2, 9);
+  });
+});
+
+describe("orientationFromEuler", () => {
+  it("turns about Y, then X, then Z, which is the order the transform panel shows", () => {
+    // A pure pitch of +90 about X carries +Y to +Z.
+    const quarter = orientationFromEuler(0, Math.PI / 2, 0);
+    const up = quarter;
+    expect(up.x).toBeCloseTo(Math.SQRT1_2, 9);
+    expect(up.w).toBeCloseTo(Math.SQRT1_2, 9);
+
+    // And the full composition is the same value a script's `Quaternion.fromEuler` produces;
+    // that three-way parity is pinned in `place-api.test.ts`.
+    const three = orientationFromEuler(0.4, -0.9, 0.2);
+    expect(Math.hypot(three.x, three.y, three.z, three.w)).toBeCloseTo(1, 9);
   });
 });

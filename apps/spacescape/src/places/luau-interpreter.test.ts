@@ -12,6 +12,9 @@ import { describe, expect, it } from "vitest";
 
 import { ScriptExecutionError, type InterpreterOptions } from "./interpreter";
 import { createLuauInterpreter } from "./luau-interpreter";
+import { bundlePlaceLuau } from "./luau-bundle";
+import { GUEST_MODULE } from "./bridge";
+import { orientationFromEuler } from "../figures/figure";
 
 const NOW = 1_700_000_000_000;
 
@@ -146,6 +149,43 @@ describe("the Interpreter seam, in Luau", () => {
     );
     expect(String(answer)).toContain("no query called");
     expect(asked).toBe(false);
+    interpreter.dispose();
+  });
+
+  it("carries a guest-computed orientation, and its Euler formula matches the engine's", async () => {
+    // **The Luau half of the three-way parity.** The guest computes the quaternion locally
+    // and sends four numbers; the engine's `orientationFromEuler` has to read those numbers
+    // as the same rotation, or a script and a level editor would lay a patient down differently.
+    const dispatches: { tag: string; payload: string }[] = [];
+    const interpreter = await createLuauInterpreter(
+      options({
+        onDispatch: (tag, payload) => {
+          dispatches.push({ tag, payload });
+          return "";
+        },
+      }),
+    );
+
+    const bundle = bundlePlaceLuau(
+      {
+        "main.luau": `
+          local M = require("${GUEST_MODULE}")
+          local q = M.Quaternion.fromEuler(0.4, -0.9, 0.2)
+          M.setEntityOrientation("patient", q)
+        `,
+      },
+      "main.luau",
+    );
+    interpreter.load(bundle);
+
+    const sent = dispatches.find((entry) => entry.tag === "entity-orient");
+    expect(sent).toBeDefined();
+    const orientation = JSON.parse(sent!.payload).orientation as number[];
+    const engine = orientationFromEuler(0.4, -0.9, 0.2);
+    expect(orientation[0]).toBeCloseTo(engine.x, 12);
+    expect(orientation[1]).toBeCloseTo(engine.y, 12);
+    expect(orientation[2]).toBeCloseTo(engine.z, 12);
+    expect(orientation[3]).toBeCloseTo(engine.w, 12);
     interpreter.dispose();
   });
 });

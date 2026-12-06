@@ -6,6 +6,7 @@ import { BufferGeometry, Mesh, NodeMaterial } from "@random-mesh/rmsl/scene";
 import { Field, OperationBVH, makeOperation } from "@big-mesh-studios/csg";
 
 import { FigureSet } from "./figure-set";
+import { orientationFromYaw } from "./figure";
 import { GameWorld } from "../world/game-world";
 
 /**
@@ -120,8 +121,26 @@ describe("FigureSet", () => {
     expect(figures.get("a")!.transform.at).toEqual({ x: 5, y: 0, z: 0 });
     // Yaw is left alone when the caller does not name one, because a move is a move.
     figures.move("a", { x: 6, y: 0, z: 0 }, 1);
-    expect(figures.get("a")!.transform.yaw).toBe(1);
+    expect(figures.get("a")!.transform.orientation).toEqual(
+      orientationFromYaw(1),
+    );
     expect(figures.move("nothing", { x: 0, y: 0, z: 0 })).toBe(false);
+  });
+
+  it("turns a figure in place, because laying one down is not a move", () => {
+    const figures = new FigureSet(material());
+    figures.add({
+      id: "patient",
+      kind: "npc",
+      model: model(1),
+      at: { x: 2, y: 0, z: 3 },
+    });
+
+    const lying = { x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 };
+    expect(figures.orient("patient", lying)).toBe(true);
+    expect(figures.get("patient")!.transform.orientation).toEqual(lying);
+    expect(figures.get("patient")!.transform.at).toEqual({ x: 2, y: 0, z: 3 });
+    expect(figures.orient("nothing", lying)).toBe(false);
   });
 
   it("asks the model for the instance's own mesh resolution", () => {

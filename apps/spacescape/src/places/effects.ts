@@ -143,6 +143,7 @@ export const EFFECT_TAGS = [
   "entity-add",
   "entity-remove",
   "entity-move",
+  "entity-orient",
   "entity-use-duration",
   // Light. The first effect that is not geometry and not text — it changes how the world is lit
   // rather than what is in it, which is why it is a separate pair rather than a shape with a
@@ -384,6 +385,11 @@ export const EFFECTS: Readonly<Record<EffectTag, EffectSpec>> = {
       { name: "at", kind: "vec3", required: true, about: "its own origin" },
       { name: "yaw", kind: "yaw", about: "a turn about up, in radians" },
       {
+        name: "orientation",
+        kind: "quat",
+        about: "a unit quaternion, instead of a yaw; the general form",
+      },
+      {
         name: "scale",
         kind: "number",
         min: MIN_ENTITY_SCALE,
@@ -432,6 +438,22 @@ export const EFFECTS: Readonly<Record<EffectTag, EffectSpec>> = {
         name: "yaw",
         kind: "yaw",
         about: "a turn about up, in radians; omitted keeps the old one",
+      },
+    ],
+  },
+
+  "entity-orient": {
+    tag: "entity-orient",
+    about:
+      "Turns something in place. A figure's placement is a quaternion, so this is how a " +
+      "prop is tipped onto its side or a patient is laid in a bed without moving it.",
+    fields: [
+      nameField("id"),
+      {
+        name: "orientation",
+        kind: "quat",
+        required: true,
+        about: "a unit quaternion",
       },
     ],
   },
@@ -1604,6 +1626,7 @@ export type ParsedEffect =
   | { readonly tag: "entity-add"; readonly payload: EntityAdd }
   | { readonly tag: "entity-remove"; readonly payload: IdOnly }
   | { readonly tag: "entity-move"; readonly payload: EntityMove }
+  | { readonly tag: "entity-orient"; readonly payload: EntityOrient }
   | {
       readonly tag: "entity-use-duration";
       readonly payload: IdOnly & { readonly seconds: number };
@@ -1674,6 +1697,14 @@ export interface EntityAdd {
   readonly kind: string;
   readonly at: readonly [number, number, number];
   readonly yaw?: number;
+  /**
+   * The general form, and mutually exclusive with `yaw`.
+   *
+   * **A unit quaternion rather than three angles**, because a layout that walks and turns needs
+   * only a yaw and a layout that lays a patient down needs more. The guest library builds this
+   * from `pitch`/`roll` when a script says so; the wire carries one rotation, not two.
+   */
+  readonly orientation?: readonly [number, number, number, number];
   readonly scale?: number;
   readonly solid?: boolean;
   readonly name?: string;
@@ -1690,6 +1721,17 @@ export interface EntityMove {
   readonly id: string;
   readonly at: readonly [number, number, number];
   readonly yaw?: number;
+}
+
+/**
+ * `entity-orient`.
+ *
+ * **A turn without a position**, which is the difference between this and `entity-move`. A
+ * script that has just walked a character to a bed and now lays it down has not moved it.
+ */
+export interface EntityOrient {
+  readonly id: string;
+  readonly orientation: readonly [number, number, number, number];
 }
 
 /**

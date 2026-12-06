@@ -444,34 +444,81 @@ end
 
 -- ## Figures
 
-M.createProp = function(spec: table)
-  local payload = { kind = "prop" }
-  for key, value in pairs(spec) do
-    payload[key] = value
+-- One rotation, said one way. `orientation` is the general form and crosses the wire as four
+-- numbers; `pitch`/`roll` are the Euler convenience and are converted here, in the guest.
+local function quaternionArray(value)
+  if type(value) == "table" and value.toArray ~= nil then
+    return value:toArray()
   end
-  dispatch("entity-add", payload)
+  return value
+end
+
+local function rotationOf(spec)
+  if spec.orientation ~= nil then
+    if spec.yaw ~= nil or spec.pitch ~= nil or spec.roll ~= nil then
+      error("an entity takes either an orientation or yaw/pitch/roll, not both")
+    end
+    return quaternionArray(spec.orientation)
+  end
+  if spec.pitch ~= nil or spec.roll ~= nil then
+    return M.Quaternion.fromEuler(spec.yaw or 0, spec.pitch or 0, spec.roll or 0):toArray()
+  end
+  return nil
+end
+
+local function figurePayload(spec, kind)
+  local payload = { kind = kind }
+  for key, value in pairs(spec) do
+    -- `pitch`, `roll` and `orientation` are resolved below; the wire carries one rotation.
+    if key ~= "pitch" and key ~= "roll" and key ~= "orientation" then
+      payload[key] = value
+    end
+  end
+  local orientation = rotationOf(spec)
+  if orientation ~= nil then
+    payload.orientation = orientation
+  end
+  return payload
+end
+
+M.createProp = function(spec: table)
+  dispatch("entity-add", figurePayload(spec, "prop"))
 end
 
 M.createNpc = function(spec: table)
-  local payload = { kind = "npc" }
-  for key, value in pairs(spec) do
-    payload[key] = value
-  end
-  dispatch("entity-add", payload)
+  dispatch("entity-add", figurePayload(spec, "npc"))
 end
 
 M.moveEntity = function(idOrSpec, at, yaw)
-  local id, a, y
+  local spec = type(idOrSpec) == "table" and idOrSpec or nil
+  local id = spec and spec.id or idOrSpec
+  local a = spec and spec.at or at
+  local orientation = spec and rotationOf(spec) or nil
+  if orientation ~= nil then
+    -- **Move and turn as two effects**, because the wire keeps them separate: a figure that
+    -- walks to a bed and then lies down is two facts about it, not one.
+    dispatch("entity-move", { id = id, at = a })
+    dispatch("entity-orient", { id = id, orientation = orientation })
+    return
+  end
+  local turn = spec and spec.yaw or yaw
+  local payload = { id = id, at = a }
+  if turn ~= nil then
+    payload.yaw = turn
+  end
+  dispatch("entity-move", payload)
+end
+
+M.setEntityOrientation = function(idOrSpec, orientation)
+  local id, q
   if type(idOrSpec) == "table" then
     id = idOrSpec.id
-    a = idOrSpec.at
-    y = idOrSpec.yaw
+    q = idOrSpec.orientation
   else
     id = idOrSpec
-    a = at
-    y = yaw
+    q = orientation
   end
-  dispatch("entity-move", { id = id, at = a, yaw = y })
+  dispatch("entity-orient", { id = id, orientation = quaternionArray(q) })
 end
 
 M.setEntityUseDuration = function(idOrSpec, seconds)
@@ -1221,6 +1268,157 @@ setmetatable(Vector3, {
 })
 
 M.Vector3 = Vector3
+
+-- ## Quaternion
+--
+-- Guest-side only and never crosses the boundary as an object: an orientation crosses as
+-- `{x, y, z, w}`, which `toArray` produces. Y-then-X-then-Z, matching the TypeScript guest and
+-- the engine's `orientationFromEuler`.
+
+local Quaternion = {}
+Quaternion.__index = Quaternion
+
+function Quaternion.new(x, y, z, w)
+  if x == nil then x = 0 end
+  if y == nil then y = 0 end
+  if z == nil then z = 0 end
+  if w == nil then w = 1 end
+  return setmetatable({ x = x, y = y, z = z, w = w }, Quaternion)
+end
+
+function Quaternion.identity()
+  return Quaternion.new(0, 0, 0, 1)
+end
+
+function Quaternion.fromArray(values)
+  return Quaternion.new(values[1], values[2], values[3], values[4])
+end
+
+function Quaternion.fromAxisAngle(axis, radians)
+  local length = math.sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z)
+  if length == 0 then
+    return Quaternion.identity()
+  end
+  local half = radians / 2
+  local s = math.sin(half) / length
+  return Quaternion.new(axis.x * s, axis.y * s, axis.z * s, math.cos(half))
+end
+
+function Quaternion.fromEuler(yaw, pitch, roll)
+  local cy, sy = math.cos(yaw / 2), math.sin(yaw / 2)
+  local cp, sp = math.cos(pitch / 2), math.sin(pitch / 2)
+  local cr, sr = math.cos(roll / 2), math.sin(roll / 2)
+  -- Y * X * Z, expanded — the same expression the engine uses.
+  return Quaternion.new(
+    sp * cy * cr + cp * sy * sr,
+    cp * sy * cr - sp * cy * sr,
+    cp * cy * sr - sp * sy * cr,
+    cp * cy * cr + sp * sy * sr
+  )
+end
+
+-- `a` after `b`: the rotation that applies `b` first and `a` second.
+function Quaternion.multiply(a, b)
+  return Quaternion.new(
+    a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+    a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+    a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+  )
+end
+
+function Quaternion:multiply(other)
+  return Quaternion.multiply(self, other)
+end
+
+function Quaternion:conjugate()
+  return Quaternion.new(-self.x, -self.y, -self.z, self.w)
+end
+
+function Quaternion:normalize()
+  local length = math.sqrt(
+    self.x * self.x + self.y * self.y + self.z * self.z + self.w * self.w
+  )
+  if length == 0 then
+    return Quaternion.identity()
+  end
+  return Quaternion.new(
+    self.x / length,
+    self.y / length,
+    self.z / length,
+    self.w / length
+  )
+end
+
+function Quaternion:rotate(vector)
+  local tx = 2 * (self.y * vector.z - self.z * vector.y)
+  local ty = 2 * (self.z * vector.x - self.x * vector.z)
+  local tz = 2 * (self.x * vector.y - self.y * vector.x)
+  return Vector3.new(
+    vector.x + self.w * tx + (self.y * tz - self.z * ty),
+    vector.y + self.w * ty + (self.z * tx - self.x * tz),
+    vector.z + self.w * tz + (self.x * ty - self.y * tx)
+  )
+end
+
+function Quaternion:slerp(other, t)
+  local dot = self.x * other.x + self.y * other.y + self.z * other.z + self.w * other.w
+  local ox, oy, oz, ow = other.x, other.y, other.z, other.w
+  if dot < 0 then
+    dot = -dot
+    ox, oy, oz, ow = -ox, -oy, -oz, -ow
+  end
+  if dot > 0.9995 then
+    return Quaternion.new(
+      self.x + (ox - self.x) * t,
+      self.y + (oy - self.y) * t,
+      self.z + (oz - self.z) * t,
+      self.w + (ow - self.w) * t
+    ):normalize()
+  end
+  local theta = math.acos(math.max(-1, math.min(1, dot)))
+  local sinTheta = math.sin(theta)
+  local a = math.sin((1 - t) * theta) / sinTheta
+  local b = math.sin(t * theta) / sinTheta
+  return Quaternion.new(
+    self.x * a + ox * b,
+    self.y * a + oy * b,
+    self.z * a + oz * b,
+    self.w * a + ow * b
+  )
+end
+
+-- Y-X-Z Euler angles in radians, the same read-out the engine uses.
+function Quaternion:toEuler()
+  local sinPitch = 2 * (self.w * self.x - self.y * self.z)
+  sinPitch = math.max(-1, math.min(1, sinPitch))
+  local pitch = math.asin(sinPitch)
+  local yaw = math.atan2(
+    2 * (self.w * self.y + self.x * self.z),
+    1 - 2 * (self.x * self.x + self.y * self.y)
+  )
+  local roll = math.atan2(
+    2 * (self.w * self.z + self.x * self.y),
+    1 - 2 * (self.x * self.x + self.z * self.z)
+  )
+  return yaw, pitch, roll
+end
+
+function Quaternion:toArray()
+  return { self.x, self.y, self.z, self.w }
+end
+
+function Quaternion:equals(other)
+  return self.x == other.x and self.y == other.y and self.z == other.z and self.w == other.w
+end
+
+setmetatable(Quaternion, {
+  __call = function(_, x, y, z, w)
+    return Quaternion.new(x, y, z, w)
+  end,
+})
+
+M.Quaternion = Quaternion
 
 -- ## PlaceError marker
 

@@ -93,6 +93,7 @@ import type { Material } from "@random-mesh/rmsl/scene";
 import { LEVEL_VERSION, parseLevelPlan } from "./level/level-plan";
 import type { LevelItem } from "./level/types";
 import type { FigureSet } from "../figures/figure-set";
+import { toWorld, yawOf } from "../figures/figure";
 import type { FigureModel } from "./model-library";
 import { ScriptInventory, type InventoryRefusal } from "./script-inventory";
 import { materialId } from "../render/material-names";
@@ -876,17 +877,17 @@ export class PlaceHost {
       }
       const figure = this.options.world.figures?.get(panel.entityId);
       if (figure === undefined) continue;
-      const { at, yaw, scale } = figure.transform;
-      const c = Math.cos(yaw);
-      const s = Math.sin(yaw);
+      const { scale } = figure.transform;
       panels.push({
         id: panel.id,
-        at: {
-          x: at.x + (panel.position.x * c + panel.position.z * s) * scale,
-          y: at.y + panel.position.y * scale,
-          z: at.z + (-panel.position.x * s + panel.position.z * c) * scale,
-        },
-        yaw: yaw + panel.yaw,
+        // **The full placement, then the panel's own local offset.** A panel attached to a
+        // patient lying in bed has to follow the patient's frame rather than a yaw-only
+        // approximation of it, or it floats where the patient used to stand.
+        at: toWorld(figure.transform, panel.position),
+        // **The panel itself stays upright.** `HostHudPanel` carries a yaw and a pitch, not a
+        // quaternion, so an attached panel takes the entity's yaw and its own pitch but not
+        // the entity's tilt. That is a limitation of the panel type rather than of the figure.
+        yaw: yawOf(figure.transform) + panel.yaw,
         pitch: panel.pitch,
         width: panel.width * scale,
         height: panel.height * scale,
@@ -1540,12 +1541,24 @@ export class PlaceHost {
         }
 
         const at = vec3("at");
+        // **One rotation, said one way.** A payload that carries both a yaw and a quaternion is
+        // a script that meant two different placements, and picking one silently would make
+        // the other peer's answer depend on which field the host happened to read first.
+        const yaw = optionalNumber("yaw");
+        const orientation = quat("orientation");
+        if (yaw !== undefined && orientation !== undefined) {
+          throw new Error(
+            "a figure takes either a yaw or an orientation, not both",
+          );
+        }
         const added = figures.add({
           id,
           kind: isNpc ? "npc" : "prop",
           model,
           at,
-          yaw: optionalNumber("yaw") ?? 0,
+          ...(orientation === undefined
+            ? { yaw: yaw ?? 0 }
+            : { orientation }),
           scale: optionalNumber("scale") ?? 1,
           // **Absent means the model's own resolution**, which `FigureModel` derives from its
           // size. A script that wants a finer or coarser mesh for one instance says so here.
@@ -1600,6 +1613,19 @@ export class PlaceHost {
         const yaw = optionalNumber("yaw");
         if (figures === undefined || !figures.move(name("id"), at, yaw)) {
           throw new Error(`there is nothing called "${name("id")}" to move`);
+        }
+        return;
+      }
+
+      case "entity-orient": {
+        const figures = this.options.world.figures;
+        // The field table made `orientation` required, so this is a read rather than a check.
+        const orientation = quat("orientation") as Quat;
+        if (
+          figures === undefined ||
+          !figures.orient(name("id"), orientation)
+        ) {
+          throw new Error(`there is nothing called "${name("id")}" to turn`);
         }
         return;
       }

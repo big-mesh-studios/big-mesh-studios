@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { NodeMaterial } from "@random-mesh/rmsl/scene";
 
 import { FigureSet } from "../figures/figure-set";
+import { yawOf } from "../figures/figure";
 import type { FigureModel } from "./model-library";
 
 import {
@@ -638,7 +639,86 @@ describe("a place can stand things in the world", () => {
     await host.load();
 
     expect(set.get("dad")!.transform.at).toEqual({ x: 12, y: 0, z: -4 });
-    expect(set.get("dad")!.transform.yaw).toBeCloseTo(1.5, 9);
+    expect(yawOf(set.get("dad")!.transform)).toBeCloseTo(1.5, 9);
+    host.dispose();
+  });
+
+  it("lays a figure down with a quaternion, and turns one without moving it", async () => {
+    // **The patient in the bed, as a test.** A yaw cannot express a figure on its side, and
+    // the operation that lays it down must not also move it.
+    const set = figures();
+    const host = await hostFor(
+      set,
+      `
+        import { createNpc, setEntityOrientation } from "spacescape";
+        createNpc({ id: "patient", model: "dad", at: [2, 1, 3], name: "Patient" });
+        setEntityOrientation("patient", [0.7071067811865476, 0, 0, 0.7071067811865476]);
+      `,
+    );
+    await host.load();
+
+    const figure = set.get("patient")!;
+    expect(figure.transform.at).toEqual({ x: 2, y: 1, z: 3 });
+    expect(figure.transform.orientation.x).toBeCloseTo(Math.SQRT1_2, 9);
+    expect(figure.transform.orientation.w).toBeCloseTo(Math.SQRT1_2, 9);
+    host.dispose();
+  });
+
+  it("creates a figure already oriented, without a yaw", async () => {
+    const set = figures();
+    const host = await hostFor(
+      set,
+      `
+        import { createProp } from "spacescape";
+        createProp({ id: "bed", model: "fridge", at: [0, 0, 0], orientation: [0, 0, 0.7071067811865476, 0.7071067811865476] });
+      `,
+    );
+    await host.load();
+
+    expect(set.get("bed")!.transform.orientation.z).toBeCloseTo(Math.SQRT1_2, 9);
+    expect(set.get("bed")!.transform.orientation.w).toBeCloseTo(Math.SQRT1_2, 9);
+    host.dispose();
+  });
+
+  it("converts a Quaternion helper to four numbers on the way out", async () => {
+    // **The helper is a table with methods; the wire is four numbers.** A create call that
+    // passed the object through would be refused by the field check, so the library converts
+    // it — the same conversion `setEntityOrientation` performs.
+    const set = figures();
+    const host = await hostFor(
+      set,
+      `
+        import { createProp, Quaternion } from "spacescape";
+        createProp({ id: "bed", model: "fridge", at: [0, 0, 0], orientation: Quaternion.fromEuler(0, Math.PI / 2, 0) });
+      `,
+    );
+    await host.load();
+
+    expect(set.size).toBe(1);
+    expect(host.lastProblem).toBeUndefined();
+    expect(set.get("bed")!.transform.orientation.x).toBeCloseTo(Math.SQRT1_2, 9);
+    expect(set.get("bed")!.transform.orientation.w).toBeCloseTo(Math.SQRT1_2, 9);
+    host.dispose();
+  });
+
+  it("refuses a payload that names both a yaw and an orientation", async () => {
+    // **The rule is the host's, not only the library's**, because a payload can arrive from a
+    // script that dispatched the effect by hand or from a future engine that does not use the
+    // TypeScript library. One rotation, said one way, checked at the boundary.
+    const set = figures();
+    const host = await hostFor(
+      set,
+      `
+        engine.dispatch("entity-add", JSON.stringify({
+          id: "bed", model: "fridge", kind: "prop", at: [0, 0, 0],
+          yaw: 0.5, orientation: [0, 0, 0, 1],
+        }));
+      `,
+    );
+    await host.load();
+
+    expect(host.lastProblem).toMatch(/either a yaw or an orientation/);
+    expect(set.size).toBe(0);
     host.dispose();
   });
 
@@ -656,30 +736,31 @@ describe("a place can stand things in the world", () => {
     );
     await host.load();
 
-    expect(host.hudPanelList).toEqual([
-      {
-        id: "attached",
-        at: { x: 10, y: 2, z: 1 },
-        yaw: Math.PI / 2,
-        pitch: 1.2,
-        width: 2,
-        height: 1,
-        label: "Loading",
-        value: 50,
-        max: 100,
-      },
-      {
-        id: "free",
-        at: { x: 1, y: 2, z: 3 },
-        yaw: 0,
-        pitch: 0,
-        width: 2,
-        height: 1,
-        label: "Status",
-        value: 1,
-        max: 1,
-      },
-    ]);
+    const [attached, free] = host.hudPanelList;
+    expect(attached).toMatchObject({
+      id: "attached",
+      at: { x: 10, y: 2, z: 1 },
+      pitch: 1.2,
+      width: 2,
+      height: 1,
+      label: "Loading",
+      value: 50,
+      max: 100,
+    });
+    // **Close rather than equal**, because the yaw is read back out of the quaternion and a
+    // half-turn quaternion does not round-trip to the identical double.
+    expect(attached!.yaw).toBeCloseTo(Math.PI / 2, 12);
+    expect(free).toEqual({
+      id: "free",
+      at: { x: 1, y: 2, z: 3 },
+      yaw: 0,
+      pitch: 0,
+      width: 2,
+      height: 1,
+      label: "Status",
+      value: 1,
+      max: 1,
+    });
 
     host.dispose();
   });
@@ -736,7 +817,7 @@ describe("a place can stand things in the world", () => {
     );
     await host.load();
 
-    expect(set.get("dad")!.transform.yaw).toBe(2);
+    expect(yawOf(set.get("dad")!.transform)).toBe(2);
     host.dispose();
   });
 

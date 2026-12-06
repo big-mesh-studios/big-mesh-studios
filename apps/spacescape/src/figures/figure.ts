@@ -11,18 +11,24 @@
  * whose collision box rotated the other way from its mesh — which is the sort of bug that is
  * invisible until somebody walks into the corner of a car.
  *
- * ## A yaw and a uniform scale, and why nothing else
+ * ## A full orientation and a uniform scale, and why nothing else
  *
  * **Because that is what a place script can express, and because `Operation` has no scale.**
  * The model is a list of primitives with fixed sizes; a placement scales that list and turns it,
  * and there is no other transform in this engine's vocabulary — not on a mesh, not on an
- * operation. Adding a full rotation would mean a quaternion crossing the effect boundary, and
- * a non-uniform scale would break normals and mean nothing to a place author who cannot see it.
+ * operation. A figure's turn is a quaternion because a patient has to be laid in a bed and a
+ * prop has to be tipped onto its side, and yaw alone cannot say either. Non-uniform scale would
+ * break normals and mean nothing to a place author who cannot see it.
  *
  * **Non-uniform scale is refused rather than ignored**, at the effect layer, so a script that
  * asks for it is told rather than given something subtly wrong.
+ *
+ * The quaternion arithmetic is the CSG fold's own (`rotate` and `conjugate`), rather than a
+ * second copy here, because the collider, the picker and the renderer have to agree about a
+ * figure's frame in the same way the fold agrees with itself.
  */
 
+import { conjugate, rotate } from "@big-mesh-studios/csg";
 import type { Quat, Vec3 } from "@big-mesh-studios/core";
 
 /**
@@ -44,11 +50,19 @@ export interface FigureTransform {
    * mutates one — `FigureSet.add` builds a fresh transform rather than sharing.
    */
   at: Vec3;
-  /** Rotation about world `+Y`, in radians. */
-  yaw: number;
+  /** The figure's frame in the world, as a unit quaternion. */
+  orientation: Quat;
   /** Uniform scale about the figure's own origin. */
   scale: number;
 }
+
+/** The identity rotation, named because every yaw-only turn is built from it. */
+export const IDENTITY_ORIENTATION: Quat = Object.freeze({
+  x: 0,
+  y: 0,
+  z: 0,
+  w: 1,
+});
 
 /**
  * An identity placement.
@@ -58,54 +72,84 @@ export interface FigureTransform {
  */
 export const IDENTICAL_TRANSFORM: Readonly<FigureTransform> = Object.freeze({
   at: Object.freeze({ x: 0, y: 0, z: 0 }) as Vec3,
-  yaw: 0,
+  orientation: IDENTITY_ORIENTATION,
   scale: 1,
 });
 
 /**
- * A world point as the figure sees it: turned back by the yaw and scaled down.
+ * A world point as the figure sees it: turned back by the orientation and scaled down.
  *
  * **The inverse of `toWorld`, and the reason it exists as a separate function is that the two
  * have to be inverses.** Everything downstream — the solid test, the pick — works in the figure's
  * own frame, because that is where the model's box is axis-aligned and where `sdBox` is cheap.
  */
 export const toLocal = (t: FigureTransform, p: Vec3): Vec3 => {
-  const s = Math.sin(t.yaw);
-  const c = Math.cos(t.yaw);
-  const dx = p.x - t.at.x;
-  const dy = p.y - t.at.y;
-  const dz = p.z - t.at.z;
+  const turned = rotate(
+    { x: p.x - t.at.x, y: p.y - t.at.y, z: p.z - t.at.z },
+    conjugate(t.orientation),
+  );
   return {
-    x: (dx * c - dz * s) / t.scale,
-    y: dy / t.scale,
-    z: (dx * s + dz * c) / t.scale,
+    x: turned.x / t.scale,
+    y: turned.y / t.scale,
+    z: turned.z / t.scale,
   };
 };
 
 /** A point in the figure's own frame as a world point. */
 export const toWorld = (t: FigureTransform, v: Vec3): Vec3 => {
-  const s = Math.sin(t.yaw);
-  const c = Math.cos(t.yaw);
-  const x = v.x * t.scale;
-  const y = v.y * t.scale;
-  const z = v.z * t.scale;
+  const turned = rotate(
+    { x: v.x * t.scale, y: v.y * t.scale, z: v.z * t.scale },
+    t.orientation,
+  );
   return {
-    x: t.at.x + x * c + z * s,
-    y: t.at.y + y,
-    z: t.at.z - x * s + z * c,
+    x: t.at.x + turned.x,
+    y: t.at.y + turned.y,
+    z: t.at.z + turned.z,
   };
 };
 
-/** The rotation a placement is, as a quaternion for a `Mesh` to hold. */
-export const transformYaw = (yaw: number): Quat => {
+/** The yaw a full orientation still has, for a panel or a prompt that stays upright. */
+export const yawOf = (t: FigureTransform): number => {
+  const { x, y, z, w } = t.orientation;
+  return Math.atan2(2 * (w * y + x * z), 1 - 2 * (x * x + y * y));
+};
+
+/** A turn about `+Y` in radians, as a quaternion. */
+export const orientationFromYaw = (yaw: number): Quat => {
   const h = yaw / 2;
   return { x: 0, y: Math.sin(h), z: 0, w: Math.cos(h) };
 };
 
 /**
+ * Euler angles in radians, as Y-then-X-then-Z.
+ *
+ * **The order is the one the level editor's transform panel shows**, so a figure authored by a
+ * panel and one authored by a script reproduce each other. The guest libraries carry the same
+ * expansion — they cannot import this file — and a test pins all three to the same numbers.
+ */
+export const orientationFromEuler = (
+  yaw: number,
+  pitch: number,
+  roll: number,
+): Quat => {
+  const cy = Math.cos(yaw / 2);
+  const sy = Math.sin(yaw / 2);
+  const cp = Math.cos(pitch / 2);
+  const sp = Math.sin(pitch / 2);
+  const cr = Math.cos(roll / 2);
+  const sr = Math.sin(roll / 2);
+  return {
+    x: sp * cy * cr + cp * sy * sr,
+    y: cp * sy * cr - sp * cy * sr,
+    z: cp * cy * sr - sp * sy * cr,
+    w: cp * cy * cr + sp * sy * sr,
+  };
+};
+
+/**
  * The distance from a world point to a figure's collision box.
  *
- * **A yaw-aligned box and not the model's field, and this is the decision ADR 0047 records.**
+ * **A rotation-aligned box and not the model's field, and this is the decision ADR 0047 records.**
  * `getSolidAt` runs several times a frame per player corner; a field trace per figure per call
  * does not fit in a frame, and a box is three subtractions after the rotation. What it costs is
  * that a figure's holes are solid — you cannot stand in the gap in a bench — which is the

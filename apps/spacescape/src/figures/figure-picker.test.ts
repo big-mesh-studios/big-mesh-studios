@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Field, OperationBVH, makeOperation } from "@big-mesh-studios/csg";
 
 import { FIGURE_REACH, pickFigure } from "./figure-picker";
-import type { FigureTransform } from "./figure";
+import { orientationFromYaw, type FigureTransform } from "./figure";
 
 /**
  * A sphere, because it is the one shape whose field is exact — so a pick that finds it at the
@@ -23,7 +23,7 @@ const figure = (
   yaw = 0,
   scale = 1,
 ) => ({
-  transform: { at, yaw, scale } as FigureTransform,
+  transform: { at, orientation: orientationFromYaw(yaw), scale } as FigureTransform,
   field: sphereField(radius),
   half: { x: radius, y: radius, z: radius },
   value: at.x,
